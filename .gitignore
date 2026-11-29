@@ -5,3 +5,5 @@ node_modules/
 *.db
 *.db-*
 .secret-key
+# قاعدة تجريبية (بيانات وهمية) لاختبار الترقية
+!test/fixtures/*.db
