@@ -12,10 +12,19 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user_id INTEGER NOT 
 
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
+CREATE TABLE IF NOT EXISTS shops(
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, niche TEXT, slug TEXT UNIQUE NOT NULL, active INTEGER NOT NULL DEFAULT 1,
+  wa_phone_number_id TEXT UNIQUE, call_number TEXT UNIQUE, created_at TEXT NOT NULL DEFAULT (datetime('now')));
+
+-- أحداث خارجية بلا متجر معروف (حساب غير مربوط، رقم واتساب/هاتف غير مربوط) — للمراجعة
+CREATE TABLE IF NOT EXISTS unrouted_events(
+  id INTEGER PRIMARY KEY, source TEXT NOT NULL, reason TEXT NOT NULL, ref TEXT, payload TEXT, resolved INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')));
+
 CREATE TABLE IF NOT EXISTS products(
-  id INTEGER PRIMARY KEY, sku TEXT UNIQUE NOT NULL, name TEXT NOT NULL, name_fr TEXT, keywords TEXT DEFAULT '',
+  id INTEGER PRIMARY KEY, shop_id INTEGER, sku TEXT NOT NULL, name TEXT NOT NULL, name_fr TEXT, keywords TEXT DEFAULT '',
   description TEXT DEFAULT '', price INTEGER NOT NULL, stock INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1,
-  weight_kg REAL DEFAULT 0.5);
+  weight_kg REAL DEFAULT 0.5, UNIQUE(shop_id, sku));
 
 CREATE TABLE IF NOT EXISTS delivery_rates(
   wilaya_code INTEGER PRIMARY KEY, home_price INTEGER, desk_price INTEGER,
@@ -26,15 +35,15 @@ CREATE TABLE IF NOT EXISTS stopdesks(
   commune TEXT, address TEXT, external_id TEXT);
 
 CREATE TABLE IF NOT EXISTS customers(
-  id INTEGER PRIMARY KEY, wa_phone TEXT UNIQUE, name TEXT, phone TEXT, wilaya_code INTEGER, commune TEXT,
-  address TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')));
+  id INTEGER PRIMARY KEY, shop_id INTEGER, wa_phone TEXT, name TEXT, phone TEXT, wilaya_code INTEGER, commune TEXT,
+  address TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE(shop_id, wa_phone));
 
 CREATE TABLE IF NOT EXISTS conversations(
-  id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL, wa_phone TEXT UNIQUE NOT NULL,
+  id INTEGER PRIMARY KEY, shop_id INTEGER, customer_id INTEGER NOT NULL, wa_phone TEXT NOT NULL,
   mode TEXT NOT NULL DEFAULT 'ai' CHECK(mode IN ('ai','human')), assigned_user_id INTEGER,
   needs_human INTEGER NOT NULL DEFAULT 0, handoff_reason TEXT, last_inbound_at TEXT, state TEXT NOT NULL DEFAULT '{}',
   ai_history TEXT NOT NULL DEFAULT '[]', unread INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')));
+  created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE(shop_id, wa_phone));
 
 CREATE TABLE IF NOT EXISTS messages(
   id INTEGER PRIMARY KEY, conversation_id INTEGER NOT NULL, direction TEXT NOT NULL CHECK(direction IN ('in','out')),
@@ -153,6 +162,9 @@ class DB {
     if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
     this.raw = new DatabaseSync(file);
     this.raw.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
+    this.migrated = [];
+    this.file = file;
+    if (file !== ':memory:' && needsShopMigration(this.raw)) this.backup('pre-shops');
     this.raw.exec(SCHEMA);
     this.migrate();
     this.depth = 0;
@@ -170,6 +182,46 @@ class DB {
     add('orders', 'do_not_call', 'INTEGER NOT NULL DEFAULT 0');
     add('orders', 'assigned_user_id', 'INTEGER');
     add('orders', 'review_reason', 'TEXT');
+    // ───── تعدد المتاجر ─────
+    for (const t of ['orders', 'store_accounts', 'calls', 'media', 'audit_log']) add(t, 'shop_id', 'INTEGER');
+    this.rebuildUnique('products', /\bsku\s+TEXT\s+UNIQUE/i, 'sku');
+    this.rebuildUnique('customers', /\bwa_phone\s+TEXT\s+UNIQUE/i, 'wa_phone');
+    this.rebuildUnique('conversations', /\bwa_phone\s+TEXT\s+UNIQUE/i, 'wa_phone');
+    this.raw.exec(`CREATE INDEX IF NOT EXISTS idx_orders_shop ON orders(shop_id, id);
+      CREATE INDEX IF NOT EXISTS idx_products_shop ON products(shop_id);
+      CREATE INDEX IF NOT EXISTS idx_customers_shop ON customers(shop_id, wa_phone);
+      CREATE INDEX IF NOT EXISTS idx_conv_shop ON conversations(shop_id, wa_phone);
+      CREATE INDEX IF NOT EXISTS idx_store_accounts_shop ON store_accounts(shop_id);`);
+  }
+
+  // جداول قديمة فيها UNIQUE على sku / wa_phone لوحدو → نعاودو نبنيوها بـ UNIQUE(shop_id, col) بلا ما نضيّعو حتى سطر
+  rebuildUnique(table, oldPattern, col) {
+    const row = this.raw.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name=?").get(table);
+    if (!row || !oldPattern.test(row.sql)) return false;
+    const oldCols = this.raw.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+    let ddl = row.sql.replace(new RegExp(`\\b${col}\\s+TEXT\\s+UNIQUE(\\s+NOT NULL)?`, 'i'), (m, nn) => `${col} TEXT${nn || ''}`);
+    if (!oldCols.includes('shop_id')) ddl = ddl.replace(/\(\s*id INTEGER PRIMARY KEY,/i, '(id INTEGER PRIMARY KEY, shop_id INTEGER,');
+    ddl = ddl.replace(/\)\s*$/, `, UNIQUE(shop_id, ${col}))`).replace(new RegExp(`CREATE TABLE (IF NOT EXISTS )?${table}\\b`), `CREATE TABLE ${table}__new`);
+    const cols = oldCols.join(', ');
+    const before = this.raw.prepare(`SELECT COUNT(*) n FROM ${table}`).get().n;
+    this.raw.exec('PRAGMA foreign_keys=OFF; BEGIN IMMEDIATE');
+    try {
+      this.raw.exec(`${ddl}; INSERT INTO ${table}__new(${cols}) SELECT ${cols} FROM ${table}; DROP TABLE ${table}; ALTER TABLE ${table}__new RENAME TO ${table};`);
+      const after = this.raw.prepare(`SELECT COUNT(*) n FROM ${table}`).get().n;
+      if (after !== before) throw new Error(`ترقية ${table}: ${before} ≠ ${after}`);
+      this.raw.exec('COMMIT');
+    } catch (e) { this.raw.exec('ROLLBACK'); throw e; } finally { this.raw.exec('PRAGMA foreign_keys=ON'); }
+    this.migrated.push(`${table}: UNIQUE(${col}) → UNIQUE(shop_id, ${col}) (${before} سطر)`);
+    return true;
+  }
+  // نسخة احتياطية متناسقة (حتى مع WAL) قبل أي ترقية
+  backup(tag) {
+    const dir = path.join(path.dirname(this.file), 'backups');
+    fs.mkdirSync(dir, { recursive: true });
+    const out = path.join(dir, `${path.basename(this.file, '.db')}-${tag}-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.db`);
+    this.raw.exec(`VACUUM INTO '${out.replace(/'/g, "''")}'`);
+    this.lastBackup = out;
+    return out;
   }
   run(sql, ...p) { return this.raw.prepare(sql).run(...p); }
   get(sql, ...p) { const r = this.raw.prepare(sql).get(...p); return r ? { ...r } : undefined; }
@@ -193,6 +245,11 @@ class DB {
     finally { this.depth--; }
   }
   close() { this.raw.close(); }
+}
+// قاعدة موجودة قبل تعدد المتاجر؟ (فيها products بلا shop_id)
+function needsShopMigration(raw) {
+  const t = raw.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='products'").get();
+  return Boolean(t && !/shop_id/.test(t.sql));
 }
 const norm = (v) => (v === undefined ? null : typeof v === 'boolean' ? (v ? 1 : 0) : (v !== null && typeof v === 'object') ? JSON.stringify(v) : v);
 

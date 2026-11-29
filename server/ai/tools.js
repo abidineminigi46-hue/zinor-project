@@ -219,5 +219,5 @@ export async function executeTool(ctx, name, input = {}) {
 
 // كل زبون يشوف غير الطلبات المربوطة برقمو
 export function ownOrders(conv) {
-  return db.all('SELECT * FROM orders WHERE wa_phone=? OR phone=? ORDER BY id DESC LIMIT 20', conv.wa_phone, localPhone(conv.wa_phone));
+  return db.all('SELECT * FROM orders WHERE shop_id=? AND (wa_phone=? OR phone=?) ORDER BY id DESC LIMIT 20', conv.shop_id, conv.wa_phone, localPhone(conv.wa_phone));
 }

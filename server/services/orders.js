@@ -1,4 +1,5 @@
 import { db, now } from '../db.js';
+import { requireShop, shopWhere } from '../shop-context.js';
 import { getProduct, productBySku, deliveryFee } from './catalog.js';
 import { wilayaByCode } from '../data/wilayas.js';
 import { localPhone, isValidDzMobile } from './customers.js';
@@ -12,8 +13,9 @@ export const ORDER_STATUS = {
   returned: 'رجعت للمخزن', cancelled: 'ملغاة',
 };
 
-export const getOrder = (id) => db.get('SELECT * FROM orders WHERE id=?', id);
-export const orderByNumber = (n) => db.get('SELECT * FROM orders WHERE number=?', String(n).toUpperCase());
+// بالـid ولا بالرقم: غير في المتجر الحالي (id تاع متجر آخر = غير موجود)
+export function getOrder(id) { const w = shopWhere(); return db.get(`SELECT * FROM orders WHERE id=? AND ${w.sql}`, id, ...w.params); }
+export function orderByNumber(n) { const w = shopWhere(); return db.get(`SELECT * FROM orders WHERE number=? AND ${w.sql}`, String(n).toUpperCase(), ...w.params); }
 export const orderItems = (id) => db.all('SELECT * FROM order_items WHERE order_id=?', id);
 
 export function setOrderStatus(orderId, status, { note, actor = 'system', extra = {} } = {}) {
@@ -28,6 +30,7 @@ export function setOrderStatus(orderId, status, { note, actor = 'system', extra 
  * items: [{ productId | sku, qty, name?, unitPrice? }]
  */
 export function createOrder(input, { actor = 'system', user } = {}) {
+  const shopId = requireShop();
   return db.tx(() => {
     const items = (input.items || []).map((it) => {
       const p = it.productId ? getProduct(it.productId) : it.sku ? productBySku(it.sku) : null;
@@ -43,7 +46,7 @@ export function createOrder(input, { actor = 'system', user } = {}) {
     const fee = input.deliveryFee ?? (input.wilayaCode && input.deliveryMethod ? deliveryFee(input.wilayaCode, input.deliveryMethod) : 0) ?? 0;
     const max = db.get('SELECT COALESCE(MAX(id),0) AS m FROM orders').m;
     const id = db.insert('orders', {
-      number: `ZN${1001 + max}`, source: input.source, store_account_id: input.storeAccountId ?? null, store_platform: input.storePlatform ?? null,
+      number: `ZN${1001 + max}`, shop_id: shopId, source: input.source, store_account_id: input.storeAccountId ?? null, store_platform: input.storePlatform ?? null,
       external_id: input.externalId ?? null, customer_id: input.customerId ?? null, conversation_id: input.conversationId ?? null,
       customer_name: input.customerName ?? null, phone: localPhone(input.phone) ?? null, wa_phone: input.waPhone ?? null,
       wilaya_code: input.wilayaCode ?? null, commune: input.commune ?? null, address: input.address ?? null,
@@ -110,7 +113,8 @@ export function adjustStock(orderId, sign) {
 }
 
 export function listOrders(f = {}) {
-  const where = [], p = [];
+  const sw = shopWhere('o.shop_id');
+  const where = [sw.sql], p = [...sw.params];
   if (f.q) {
     const q = String(f.q).trim();
     const digits = q.replace(/\D/g, '');
@@ -118,7 +122,9 @@ export function listOrders(f = {}) {
     p.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
     if (digits.length >= 6) p.push(`%${digits.slice(-8)}%`, `%${digits.slice(-8)}%`);
   }
-  if (f.source) { where.push('o.source=?'); p.push(f.source); }
+  // المصدر: whatsapp / store / manual ولا حساب متجر خارجي معيّن (account:<id>)
+  if (f.source && String(f.source).startsWith('account:')) { where.push('o.store_account_id=?'); p.push(Number(String(f.source).slice(8))); }
+  else if (f.source) { where.push('o.source=?'); p.push(f.source); }
   if (f.status) { where.push('o.status=?'); p.push(f.status); }
   if (f.wilaya) { where.push('o.wilaya_code=?'); p.push(Number(f.wilaya)); }
   if (f.carrier) { where.push('o.carrier_account_id=?'); p.push(Number(f.carrier)); }

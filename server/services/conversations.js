@@ -1,18 +1,20 @@
 import { db, now } from '../db.js';
+import { requireShop, shopWhere } from '../shop-context.js';
 import { normPhone, upsertCustomerByWa } from './customers.js';
 
 export function getOrCreateConversation(waPhone, profileName) {
   const wa = normPhone(waPhone);
-  let conv = db.get('SELECT * FROM conversations WHERE wa_phone=?', wa);
+  const shopId = requireShop();
+  let conv = db.get('SELECT * FROM conversations WHERE wa_phone=? AND shop_id=?', wa, shopId);
   if (!conv) {
     const customer = upsertCustomerByWa(wa);
-    const id = db.insert('conversations', { customer_id: customer.id, wa_phone: wa, state: JSON.stringify({ profile_name: profileName || null }) });
+    const id = db.insert('conversations', { shop_id: shopId, customer_id: customer.id, wa_phone: wa, state: JSON.stringify({ profile_name: profileName || null }) });
     conv = db.get('SELECT * FROM conversations WHERE id=?', id);
   }
   return hydrate(conv);
 }
-export const getConversation = (id) => hydrate(db.get('SELECT * FROM conversations WHERE id=?', id));
-export const conversationByPhone = (p) => hydrate(db.get('SELECT * FROM conversations WHERE wa_phone=?', normPhone(p)));
+export function getConversation(id) { const w = shopWhere(); return hydrate(db.get(`SELECT * FROM conversations WHERE id=? AND ${w.sql}`, id, ...w.params)); }
+export function conversationByPhone(p) { const w = shopWhere(); return hydrate(db.get(`SELECT * FROM conversations WHERE wa_phone=? AND ${w.sql}`, normPhone(p), ...w.params)); }
 
 function hydrate(c) { if (!c) return null; c.state = JSON.parse(c.state || '{}'); return c; }
 

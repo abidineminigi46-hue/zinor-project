@@ -1,5 +1,6 @@
 // استقبال طلبات المتاجر المربوطة + التأكيد عبر واتساب + مزامنة الحالة/التتبع
 import { db, now } from '../db.js';
+import { runInShop, recordUnrouted } from '../shop-context.js';
 import { loadAccount, httpErr } from './accounts.js';
 import { createOrder, getOrder, recalcOrder, setOrderStatus } from './orders.js';
 import { findWilaya, wilayaByCode } from '../data/wilayas.js';
@@ -15,6 +16,16 @@ export async function ingestStoreWebhook(accountId, req) {
   const account = loadAccount('store', accountId, { includeDeleted: true });
   if (!account || account.deleted_at) throw httpErr(404, 'ربط غير موجود');
   if (!account.enabled) { audit('store.webhook.disabled', { level: 'error', entity: 'store_accounts', entityId: accountId }); throw httpErr(409, 'الربط معطّل'); }
+  // المتجر يتحدّد من الحساب الموثوق اللي استقبل الطلب — ماشي من المتجر المفتوح في اللوحة
+  if (account.shop_id == null) {
+    recordUnrouted('store', `حساب ${account.label} (#${accountId}) ماهوش مربوط بمتجر Zinor`, { account_id: accountId, body: req.body }, `store_account:${accountId}`);
+    audit('store.webhook.unassigned', { level: 'error', entity: 'store_accounts', entityId: accountId });
+    throw httpErr(409, `الحساب «${account.label}» ماهوش مربوط بحتى متجر في Zinor — اربطو من «المتاجر والربط». الطلب تسجّل للمراجعة وما تعالجش.`);
+  }
+  return runInShop(account.shop_id, () => ingestInShop(account, accountId, req));
+}
+
+async function ingestInShop(account, accountId, req) {
   const c = account.connector;
   const signed = c.verifyWebhook(account, req);
   if (!signed && account.mode === 'live') {
@@ -28,7 +39,7 @@ export async function ingestStoreWebhook(accountId, req) {
   const fresh = db.run('INSERT OR IGNORE INTO webhook_events(source, event_key) VALUES(?,?)', 'store', key);
   if (!fresh.changes) return { duplicate: true };
   const n = c.parseOrder(body, account);
-  const existing = db.get('SELECT * FROM orders WHERE store_account_id=? AND external_id=?', accountId, n.externalId);
+  const existing = db.get('SELECT * FROM orders WHERE store_account_id=? AND external_id=? AND shop_id=?', accountId, n.externalId, account.shop_id);
   if (existing) return { duplicate: true, order: existing };
   db.update('store_accounts', accountId, { last_event_at: now(), last_error: null });
   return { order: await importOrder(account, n) };

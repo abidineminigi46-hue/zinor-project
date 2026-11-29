@@ -1,5 +1,6 @@
 // معالجة webhook واتساب: رسائل الزبائن، الضغط على الأزرار، وحالات الرسائل
 import { db } from '../db.js';
+import { runInShop, getShop, shopByWaNumber, recordUnrouted } from '../shop-context.js';
 import { getOrCreateConversation, addMessage, saveState } from './conversations.js';
 import { updateMessageStatus, sendText } from './whatsapp.js';
 import { runAssistant } from '../ai/agent.js';
@@ -8,13 +9,24 @@ import { dispatchOrder } from './shipping.js';
 import { audit } from './audit.js';
 import { confirmAndShip, cancelOrderFull } from './confirm.js';
 
-export async function processWhatsAppWebhook(body) {
+// trustedShopId: غير من المحاكي الداخلي (المتجر المفتوح)؛ webhook واتساب الحقيقي يتوجّه بـ phone_number_id برك
+export async function processWhatsAppWebhook(body, { trustedShopId } = {}) {
   const results = [];
   for (const entry of body?.entry || []) for (const change of entry.changes || []) {
     const v = change.value || {};
     for (const st of v.statuses || []) updateMessageStatus(st.id, st.status, st.errors?.[0]?.title);
+    const pnid = v.metadata?.phone_number_id;
+    const shop = trustedShopId != null ? getShop(trustedShopId) : shopByWaNumber(pnid);
+    if (!shop) {
+      if ((v.messages || []).length) {
+        recordUnrouted('whatsapp', `رقم واتساب ${pnid || '(بلا phone_number_id)'} ماهوش مربوط بحتى متجر`, v, `wa:${pnid || ''}`);
+        audit('whatsapp.unrouted', { level: 'error', details: { phone_number_id: pnid, messages: v.messages.length } });
+        results.push({ unrouted: true, phone_number_id: pnid || null });
+      }
+      continue;
+    }
     const names = Object.fromEntries((v.contacts || []).map((c) => [c.wa_id, c.profile?.name]));
-    for (const m of v.messages || []) results.push(await handleMessage(m, names[m.from]));
+    for (const m of v.messages || []) results.push(await runInShop(shop.id, () => handleMessage(m, names[m.from])));
   }
   return results;
 }
@@ -22,6 +34,7 @@ export async function processWhatsAppWebhook(body) {
 async function handleMessage(m, profileName) {
   // منع التكرار: واتساب يقدر يعاود نفس الحدث
   if (m.id && db.get('SELECT id FROM messages WHERE wa_message_id=?', m.id)) return { duplicate: true };
+  if (m.id) db.run('INSERT OR IGNORE INTO webhook_events(source, event_key) VALUES(?,?)', 'wa', m.id);
   const conv = getOrCreateConversation(m.from, profileName);
   let text = '', buttonId = null, type = 'text';
   if (m.type === 'text') text = m.text?.body || '';

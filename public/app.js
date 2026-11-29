@@ -1,19 +1,20 @@
-import { state, esc, $, $$, api, act, toast, modal, dzd, fmtDate, orderBadge, shipBadge, retBadge, sourceBadge, carrierName, wilayaName, wilayaOptions, options, isAdmin, icon } from './core.js';
+import { state, esc, $, $$, api, act, toast, modal, dzd, fmtDate, orderBadge, shipBadge, retBadge, sourceBadge, carrierName, wilayaName, wilayaOptions, options, isAdmin, icon, activeShop, setActiveShop } from './core.js';
+import { shopsPage, customersPage, assignSelect } from './pages-shops.js';
 import { inboxPage, shippingPage, simulatorPage } from './pages-ops.js';
 import { productsPage, ratesPage, integrationsPage, settingsPage, usersPage, auditPage } from './pages-admin.js';
 import { callsSettingsPage, callSimPage, orderCallsCard } from './pages-calls.js';
 
 const NAV = [
-  ['الرئيسية', '#/', 'home'], ['الطلبات', '#/orders', 'orders'], ['صندوق واتساب', '#/inbox', 'chat', 'human'], ['الشحن والروتور', '#/shipping', 'truck', 'dispatch'], ['واتساب والمكالمات', '#/calls', 'call', 'calls'],
+  ['الرئيسية', '#/', 'home'], ['الطلبات', '#/orders', 'orders'], ['العملاء', '#/customers', 'people'], ['صندوق واتساب', '#/inbox', 'chat', 'human'], ['الشحن والروتور', '#/shipping', 'truck', 'dispatch'], ['واتساب والمكالمات', '#/calls', 'call', 'calls'],
   ['sec', 'الكتالوج'], ['المنتجات', '#/products', 'box'], ['أسعار التوصيل', '#/rates', 'map'],
   ['sec', 'الربط', true], ['المتاجر والربط', '#/stores', 'store', null, true], ['شركات التوصيل', '#/carriers', 'plug', null, true],
-  ['sec', 'الإدارة'], ['الإعدادات', '#/settings', 'gear', null, true], ['المستخدمين', '#/users', 'users', null, true], ['سجلّ الإجراءات', '#/audit', 'log', null, true],
+  ['sec', 'الإدارة'], ['المتاجر', '#/shops', 'shops', 'unrouted', true], ['الإعدادات', '#/settings', 'gear', null, true], ['المستخدمين', '#/users', 'users', null, true], ['سجلّ الإجراءات', '#/audit', 'log', null, true],
   ['sec', 'التجربة'], ['محاكي واتساب', '#/simulator', 'phone'], ['محاكي المكالمات', '#/call-sim', 'call'],
 ];
 const ROUTES = [
   [/^#\/?$/, homePage], [/^#\/orders$/, ordersPage], [/^#\/orders\/(\d+)$/, orderPage], [/^#\/inbox(?:\/(\d+))?$/, inboxPage],
   [/^#\/shipping$/, shippingPage], [/^#\/products$/, productsPage], [/^#\/rates$/, ratesPage], [/^#\/stores$/, () => integrationsPage('store')],
-  [/^#\/carriers$/, () => integrationsPage('carrier')], [/^#\/settings$/, settingsPage], [/^#\/users$/, usersPage], [/^#\/audit$/, auditPage], [/^#\/simulator$/, simulatorPage], [/^#\/calls$/, callsSettingsPage], [/^#\/call-sim$/, callSimPage],
+  [/^#\/carriers$/, () => integrationsPage('carrier')], [/^#\/settings$/, settingsPage], [/^#\/users$/, usersPage], [/^#\/audit$/, auditPage], [/^#\/simulator$/, simulatorPage], [/^#\/calls$/, callsSettingsPage], [/^#\/call-sim$/, callSimPage], [/^#\/shops$/, shopsPage], [/^#\/customers$/, customersPage],
 ];
 let attention = {};
 export let cleanup = null;
@@ -25,7 +26,26 @@ async function boot() {
   route();
 }
 
-export async function loadMeta() { state.meta = await api('GET', '/api/meta'); }
+export async function loadMeta() {
+  state.meta = await api('GET', '/api/meta');
+  // المتجر المحفوظ ما بقاش موجود → نرجعو للافتراضي
+  const saved = activeShop();
+  if (saved && saved !== 'unassigned' && !state.meta.shops.some((s) => String(s.id) === saved)) { setActiveShop(''); state.meta = await api('GET', '/api/meta'); }
+}
+function shopOptions() {
+  const m = state.meta, cur = m.currentShop == null ? 'unassigned' : String(m.currentShop);
+  const opts = m.shops.map((s) => `<option value="${s.id}" ${String(s.id) === cur ? 'selected' : ''}>${esc(s.name)}${s.active ? '' : ' (موقّف)'}</option>`);
+  if (isAdmin()) opts.push(`<option value="unassigned" ${cur === 'unassigned' ? 'selected' : ''}>غير منسوب (بيانات قديمة)</option>`);
+  return opts.join('') || '<option value="">ما كانش متجر</option>';
+}
+export function syncShopBanner() {
+  const m = state.meta;
+  if ($('#shoppick')) $('#shoppick').innerHTML = shopOptions();
+  $('#shopbanner')?.remove();
+  const msg = !m.shops.length ? `ما كانش متجر بعد. ${isAdmin() ? '<a href="#/shops">زيد أول متجر ←</a>' : 'المشرف لازم يزيد متجر.'}`
+    : m.currentShop == null ? 'راك تشوف <b>البيانات غير المنسوبة</b> (قبل تعدد المتاجر) — للقراءة والنقل لمتجر من صفحة «المتاجر».' : '';
+  if (msg) $('#main')?.insertAdjacentHTML('beforebegin', `<div id="shopbanner" class="alert warn" style="margin:12px 24px 0">${msg}</div>`);
+}
 
 async function route() {
   if (cleanup) { cleanup(); cleanup = null; }
@@ -50,11 +70,14 @@ function layout() {
       <nav class="nav">${NAV.filter((n) => !(n[0] === 'sec' ? n[2] && !isAdmin() : n[4] && !isAdmin())).map((n) => n[0] === 'sec' ? `<div class="nav-sec">${n[1]}</div>` : `<a href="${n[1]}">${icon(n[2])}<span>${n[0]}</span>${n[3] ? `<span class="count" data-count="${n[3]}" hidden></span>` : ''}</a>`).join('')}</nav>
       <div class="foot">${esc(state.user.name)} · ${state.user.role === 'admin' ? 'مشرف' : 'موظف'}<br><a href="#" id="logout" style="color:#9fe0c3">خروج</a></div></aside>
     <div class="main"><header class="top"><button class="btn sm menu" id="menu">${icon('menu')}</button>
+      <label class="shop-pick">${icon('shops')}<select id="shoppick" aria-label="المتجر النشط">${shopOptions()}</select></label>
       <div class="grow"></div>
       <span class="badge ${e.whatsapp === 'live' ? 'b-green' : 'b-violet'}" title="WhatsApp Cloud API">واتساب: ${e.whatsapp === 'live' ? 'مربوط' : 'محاكاة'}</span>
       <span class="badge ${e.ai === 'claude' ? 'b-green' : 'b-violet'}" title="${esc(e.model)}">الذكاء: ${e.ai === 'claude' ? 'Claude' : 'المحرّك المحلي'}</span>
     </header><main class="content" id="main"></main></div></div>`;
   $('#menu').onclick = () => $('.side').classList.toggle('open');
+  $('#shoppick').onchange = async (ev) => { setActiveShop(ev.target.value); state.meta = null; await loadMeta(); syncShopBanner(); route(); };
+  syncShopBanner();
   $('#logout').onclick = async (ev) => { ev.preventDefault(); await api('POST', '/api/logout'); state.user = null; state.meta = null; location.hash = '#/login'; location.reload(); };
   refreshCounts();
   setInterval(refreshCounts, 20000);
@@ -141,7 +164,7 @@ async function ordersPage(main) {
   main.innerHTML = `<div class="page-head"><div><h1>الطلبات</h1><div class="muted small">ابحث بالهاتف، رقم الكوموند أو رقم التتبع</div></div><button class="btn primary" id="new">${icon('plus')} طلب جديد</button></div>
     <div class="card flat" style="margin-bottom:12px"><div class="row">
       <input id="q" class="grow" placeholder="🔎 هاتف، ZN1001، رقم التتبع، اسم..." style="min-width:220px">
-      <select id="source">${options({ whatsapp: 'واتساب', store: 'متجر', manual: 'يدوي' }, '', 'كل المصادر')}</select>
+      <select id="source">${options({ whatsapp: 'واتساب', store: 'كل المتاجر المربوطة', ...Object.fromEntries(m.storeAccounts.map((s) => [`account:${s.id}`, `متجر: ${s.label}`])), manual: 'يدوي' }, '', 'كل المصادر')}</select>
       <select id="wilaya"><option value="">كل الولايات</option>${wilayaOptions().replace('<option value="">—</option>', '')}</select>
       <select id="carrier">${options(Object.fromEntries(m.carrierAccounts.map((a) => [a.id, a.label])), '', 'كل الشركات')}</select>
       <select id="status">${options(m.orderStatus, GROUPS[saved.group] || '', 'كل الحالات')}</select>
@@ -187,7 +210,8 @@ async function orderPage(main, id) {
   const locked = ['shipped', 'out_for_delivery', 'delivered', 'returning', 'returned', 'cancelled'].includes(o.status);
   const canDispatch = ['confirmed', 'dispatch_failed', 'dispatch_unknown', 'needs_review'].includes(o.status);
   const lastShip = d.shipments.filter((s) => s.kind === 'outbound').at(-1);
-  main.innerHTML = `<div class="page-head"><div class="row"><a href="#/orders" class="btn sm ghost">→</a><h1>${esc(o.number)}</h1>${orderBadge(o.status)}${sourceBadge(o.source, o.store_platform)}${o.external_id ? `<span class="muted small">#${esc(o.external_id)}</span>` : ''}</div>
+  const unassigned = o.shop_id == null;
+  main.innerHTML = `${unassigned && isAdmin() ? `<div class="alert warn row" style="margin-bottom:12px">هاذ الطلب غير منسوب لحتى متجر. ${assignSelect('order', o.id)}</div>` : ''}<div class="page-head"><div class="row"><a href="#/orders" class="btn sm ghost">→</a><h1>${esc(o.number)}</h1>${orderBadge(o.status)}${sourceBadge(o.source, o.store_platform)}${o.external_id ? `<span class="muted small">#${esc(o.external_id)}</span>` : ''}</div>
     <div class="row">
       ${['new', 'awaiting_confirmation', 'needs_review'].includes(o.status) ? '<button class="btn" id="confirm">تأكيد يدوي</button>' : ''}
       ${o.wa_phone && ['new', 'awaiting_confirmation'].includes(o.status) ? '<button class="btn" id="sendconf">ابعث طلب التأكيد في واتساب</button>' : ''}

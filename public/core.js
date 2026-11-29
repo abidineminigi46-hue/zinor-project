@@ -11,8 +11,12 @@ export const fmtDate = (s) => {
   return d.toLocaleString('ar-DZ', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', numberingSystem: 'latn' });
 };
 
+// المتجر النشط (لكل نافذة/متصفح) — يتبعث مع كل طلب
+export const activeShop = () => { try { return localStorage.getItem('zinor.shop') || ''; } catch { return ''; } };
+export const setActiveShop = (v) => { try { v === '' || v == null ? localStorage.removeItem('zinor.shop') : localStorage.setItem('zinor.shop', String(v)); } catch {} };
 export async function api(method, url, body) {
-  const r = await fetch(url, { method, headers: body !== undefined || method !== 'GET' ? { 'Content-Type': 'application/json' } : {}, body: body !== undefined ? JSON.stringify(body) : method !== 'GET' ? '{}' : undefined, credentials: 'same-origin' });
+  const shop = activeShop();
+  const r = await fetch(url, { method, headers: { ...(body !== undefined || method !== 'GET' ? { 'Content-Type': 'application/json' } : {}), ...(shop ? { 'X-Zinor-Shop': shop } : {}) }, body: body !== undefined ? JSON.stringify(body) : method !== 'GET' ? '{}' : undefined, credentials: 'same-origin' });
   let data = {};
   try { data = await r.json(); } catch {}
   if (r.status === 401 && url !== '/api/login') { state.user = null; location.hash = '#/login'; throw new Error(data.error || 'لازم تدخل'); }
@@ -86,6 +90,8 @@ export const ICONS = {
   log: '<path d="M5 4h14v16H5zM9 8h6M9 12h6M9 16h3"/>',
   call: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',
   phone: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>',
+  shops: '<path d="M3 10l2-6h14l2 6M4 10h16v10H4zM8 20v-5h3v5M14 14h3"/>',
+  people: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
   refresh: '<path d="M20 11a8 8 0 0 0-14.9-3M4 13a8 8 0 0 0 14.9 3M4 4v4h4M20 20v-4h-4"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',

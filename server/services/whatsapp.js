@@ -1,12 +1,13 @@
 // عميل WhatsApp Business Cloud API (graph.facebook.com) — وإلا محاكاة معلّمة
 import { config, waLive } from '../config.js';
+import { getShop } from '../shop-context.js';
 import { db } from '../db.js';
 import { addMessage, inWindow } from './conversations.js';
 import { getSetting, render } from './settings.js';
 import { logError } from './audit.js';
 
-async function graph(payload) {
-  const url = `https://graph.facebook.com/${config.wa.graphVersion}/${config.wa.phoneNumberId}/messages`;
+async function graph(payload, phoneNumberId) {
+  const url = `https://graph.facebook.com/${config.wa.graphVersion}/${phoneNumberId || config.wa.phoneNumberId}/messages`;
   const res = await fetch(url, {
     method: 'POST', headers: { Authorization: `Bearer ${config.wa.token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', ...payload }), signal: AbortSignal.timeout(15000),
@@ -24,7 +25,7 @@ function deliver(conv, record, payload) {
   const prev = queues.get(conv.id) || Promise.resolve();
   const next = prev.then(async () => {
     try {
-      const waId = await graph({ to: conv.wa_phone, ...payload });
+      const waId = await graph({ to: conv.wa_phone, ...payload }, getShop(conv.shop_id)?.wa_phone_number_id);
       db.run('UPDATE messages SET status=?, wa_message_id=? WHERE id=?', 'sent', waId, id);
     } catch (e) {
       db.run('UPDATE messages SET status=?, error=? WHERE id=?', 'failed', e.message, id);
@@ -58,7 +59,7 @@ export const templateParams = (text) => [...String(text).matchAll(/\{(\w+)\}/g)]
  * إشعار: داخل النافذة → رسالة عادية (أو بأزرار)؛ خارج النافذة → قالب معتمد (template) إجباري حسب قواعد واتساب.
  */
 export function sendNotification(conv, key, vars, buttons = null, { author = 'system' } = {}) {
-  const tpl = getSetting('templates')[key];
+  const tpl = getSetting('templates', conv.shop_id)[key];
   if (!tpl) throw new Error(`قالب غير معروف: ${key}`);
   const body = render(tpl.text, vars);
   if (inWindow(conv)) return buttons ? sendButtons(conv, body, buttons, { author }) : sendText(conv, body, { author });

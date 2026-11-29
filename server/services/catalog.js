@@ -1,10 +1,14 @@
 import { db } from '../db.js';
+import { shopWhere } from '../shop-context.js';
 import { wilayaByCode, normText } from '../data/wilayas.js';
 
-export const listProducts = (all = false) =>
-  db.all(`SELECT * FROM products ${all ? '' : 'WHERE active=1'} ORDER BY id`);
-export const getProduct = (id) => db.get('SELECT * FROM products WHERE id=?', id);
-export const productBySku = (sku) => db.get('SELECT * FROM products WHERE sku=?', sku);
+// المنتجات دايماً في المتجر الحالي (نفس SKU يقدر يكون في متجرين)
+export function listProducts(all = false) {
+  const w = shopWhere();
+  return db.all(`SELECT * FROM products WHERE ${w.sql} ${all ? '' : 'AND active=1'} ORDER BY id`, ...w.params);
+}
+export function getProduct(id) { const w = shopWhere(); return db.get(`SELECT * FROM products WHERE id=? AND ${w.sql}`, id, ...w.params); }
+export function productBySku(sku) { const w = shopWhere(); return db.get(`SELECT * FROM products WHERE sku=? AND ${w.sql}`, sku, ...w.params); }
 
 // بحث بسيط بالكلمات (عربية/لاتينية/فرنسية)
 export function searchProducts(query) {

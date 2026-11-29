@@ -19,7 +19,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// يتحقق من توقيع Zinor (HMAC-SHA256 على \"timestamp.body\") — يلزم NODE_FUNCTION_ALLOW_BUILTIN=crypto\nconst crypto = require('crypto');\nconst item = $input.first().json;\nconst h = item.headers || {};\nconst body = JSON.stringify(item.body);\nconst ts = Number(h['x-zinor-timestamp']);\nif (!ts || Math.abs(Date.now() / 1000 - ts) > 300) throw new Error('Zinor: timestamp قديم ولا ناقص');\nconst expected = crypto.createHmac('sha256', $env.CALLS_WEBHOOK_SECRET).update(`${ts}.${body}`).digest('hex');\nif (h['x-zinor-signature'] !== expected) throw new Error('Zinor: توقيع غير صالح');\nconst b = item.body;\nconst auth = 'Basic ' + Buffer.from(`${$env.TWILIO_ACCOUNT_SID}:${$env.TWILIO_AUTH_TOKEN}`).toString('base64');\nconst statusUrl = `${$env.N8N_PUBLIC_URL}/webhook/zinor-call-status?call_id=${encodeURIComponent(b.call_id)}`;\nreturn [{ json: { to: b.to, turn_url: b.turn_url, status_url: statusUrl, auth, machine: b.machine_detection ? 'Enable' : '' } }];"
+        "jsCode": "// يتحقق من توقيع Zinor (HMAC-SHA256 على \"timestamp.body\") — يلزم NODE_FUNCTION_ALLOW_BUILTIN=crypto\nconst crypto = require('crypto');\nconst item = $input.first().json;\nconst h = item.headers || {};\nconst body = JSON.stringify(item.body);\nconst ts = Number(h['x-zinor-timestamp']);\nif (!ts || Math.abs(Date.now() / 1000 - ts) > 300) throw new Error('Zinor: timestamp قديم ولا ناقص');\nconst expected = crypto.createHmac('sha256', $env.CALLS_WEBHOOK_SECRET).update(`${ts}.${body}`).digest('hex');\nif (h['x-zinor-signature'] !== expected) throw new Error('Zinor: توقيع غير صالح');\nconst b = item.body;\nconst auth = 'Basic ' + Buffer.from(`${$env.TWILIO_ACCOUNT_SID}:${$env.TWILIO_AUTH_TOKEN}`).toString('base64');\nconst statusUrl = `${$env.N8N_PUBLIC_URL}/webhook/zinor-call-status?call_id=${encodeURIComponent(b.call_id)}`;\nreturn [{ json: { to: b.to, from: b.from || null, shop_id: b.shop_id ?? null, turn_url: b.turn_url, status_url: statusUrl, auth, machine: b.machine_detection ? 'Enable' : '' } }];"
       },
       "name": "تحقق من توقيع Zinor",
       "type": "n8n-nodes-base.code",
@@ -52,7 +52,7 @@
             },
             {
               "name": "From",
-              "value": "={{ $env.TWILIO_FROM_NUMBER }}"
+              "value": "={{ $('تحقق من توقيع Zinor').first().json.from || $env.TWILIO_FROM_NUMBER }}"
             },
             {
               "name": "Url",

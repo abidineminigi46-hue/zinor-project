@@ -1,5 +1,6 @@
 // المكالمات: اختيار طريقة التأكيد لكل مصدر، الجدولة على الفترات، الاتصال، النتائج، والمراجعة
 import { db, now as dbNow } from '../db.js';
+import { runInShop, currentShopId, requireShop, shopWhere, getShop } from '../shop-context.js';
 import { getSetting } from '../services/settings.js';
 import { getOrder, orderItems, orderByNumber, setOrderStatus, validateOrder, recalcOrder } from '../services/orders.js';
 import { deliveryFee } from '../services/catalog.js';
@@ -86,9 +87,8 @@ export function cancelPendingCalls(orderId, reason) {
 export function reconcileTasks() {
   const s = getSetting('calls');
   let n = 0;
-  for (const t of db.all("SELECT t.id, t.order_id FROM call_tasks t WHERE t.status='scheduled'")) {
-    const o = getOrder(t.order_id);
-    const why = !s.outbound_enabled ? 'المكالمات الصادرة تطفات' : !hasCall(modeFor(o, s).mode) ? `المكالمات تطفات لمصدر ${CHANNELS[channelFor(o)]}` : null;
+  for (const t of db.all("SELECT t.id, t.order_id, o.shop_id FROM call_tasks t JOIN orders o ON o.id=t.order_id WHERE t.status='scheduled'")) {
+    const why = runInShop(t.shop_id, () => { const s = getSetting('calls'); const o = getOrder(t.order_id); return !s.outbound_enabled ? 'المكالمات الصادرة تطفات' : !hasCall(modeFor(o, s).mode) ? `المكالمات تطفات لمصدر ${CHANNELS[channelFor(o)]}` : null; });
     if (why) { db.run("UPDATE call_tasks SET status='cancelled', reason=?, updated_at=? WHERE id=?", why, dbNow(), t.id); n++; }
   }
   if (n) audit('call.reconcile', { details: { cancelled: n } });
@@ -117,7 +117,10 @@ export function isReal(phone, s = getSetting('calls')) {
 // ───── الاتصال ─────
 export async function runDue(now = clockNow()) {
   const due = db.all("SELECT * FROM call_tasks WHERE status='scheduled' AND scheduled_for<=? ORDER BY scheduled_for", now.toISOString());
-  for (const t of due) await dialTask(t, now);
+  for (const t of due) {
+    const o = db.get('SELECT shop_id FROM orders WHERE id=?', t.order_id);
+    await runInShop(o?.shop_id ?? null, () => dialTask(t, now));
+  }
   return due.length;
 }
 
@@ -140,7 +143,7 @@ async function dialTask(task, now = clockNow(), { force = false } = {}) {
 async function placeCall({ direction, orderId = null, taskId = null, phone, test = false }) {
   const real = isReal(phone);
   const provider = real ? n8nProvider : simulationProvider;
-  const id = db.insert('calls', { direction, order_id: orderId, task_id: taskId, phone: localPhone(phone), provider: provider.name, real: real ? 1 : 0, status: 'queued', state: JSON.stringify(test ? { test: true } : {}) });
+  const id = db.insert('calls', { shop_id: currentShopId() ?? null, direction, order_id: orderId, task_id: taskId, phone: localPhone(phone), provider: provider.name, real: real ? 1 : 0, status: 'queued', state: JSON.stringify(test ? { test: true } : {}) });
   if (taskId) db.run('UPDATE call_tasks SET call_id=? WHERE id=?', id, taskId);
   const call = getCall(id);
   try {
@@ -180,12 +183,15 @@ export const testCall = (phone) => placeCall({ direction: 'out', phone, test: tr
 
 // ───── أحداث المكالمة ─────
 export function getCall(id) {
-  const c = db.get('SELECT * FROM calls WHERE id=?', id);
+  const w = shopWhere();
+  const c = db.get(`SELECT * FROM calls WHERE id=? AND ${w.sql}`, id, ...w.params);
   if (!c) return null;
   c.state = JSON.parse(c.state || '{}'); c.transcript = JSON.parse(c.transcript || '[]');
   return c;
 }
 export const callByProviderId = (pid) => { const r = db.get('SELECT id FROM calls WHERE provider_call_id=?', pid); return r ? getCall(r.id) : null; };
+// للـwebhooks (بلا سياق): نلقاو المكالمة ونعرفو متجرها
+export const callShop = (id) => db.get('SELECT shop_id FROM calls WHERE id=?', id)?.shop_id ?? null;
 function save(call) { db.run('UPDATE calls SET state=?, transcript=? WHERE id=?', JSON.stringify(call.state), JSON.stringify(call.transcript), call.id); }
 function log(call, who, text, extra = {}) { call.transcript.push({ who, text, at: clockNow().toISOString(), ...extra }); }
 function logReply(call, rep) {
@@ -233,7 +239,7 @@ export async function callTurn(callId, text) {
 export function inboundCall(fromPhone, providerCallId = null) {
   const s = getSetting('calls');
   const real = Boolean(providerCallId);
-  const id = db.insert('calls', { direction: 'in', phone: localPhone(fromPhone) || String(fromPhone), provider: real ? n8nProvider.name : 'simulation', provider_call_id: providerCallId, real: real ? 1 : 0, status: 'in_progress', started_at: dbNow() });
+  const id = db.insert('calls', { shop_id: requireShop(), direction: 'in', phone: localPhone(fromPhone) || String(fromPhone), provider: real ? n8nProvider.name : 'simulation', provider_call_id: providerCallId, real: real ? 1 : 0, status: 'in_progress', started_at: dbNow() });
   const call = getCall(id);
   let rep;
   if (!s.inbound_enabled) rep = { actions: [{ type: 'say', text: 'سلام، معاك متجر Zinor. حالياً ما نجاوبوش على المكالمات، ابعثلنا في واتساب ونجاوبوك. بالسلامة.' }], end: true, outcome: 'inbound_off' };
@@ -290,8 +296,9 @@ const ACTIVE = ['new', 'awaiting_confirmation', 'needs_review', 'confirmed', 'di
 const ops = {
   getOrder, items: orderItems, orderByNumber,
   samePhone: (o, phone) => [o.phone, o.wa_phone].some((p) => p && normPhone(p) === normPhone(phone)),
-  findOrdersByPhone: (phone) => db.all(`SELECT * FROM orders WHERE (phone=? OR wa_phone=?) AND status IN (${ACTIVE.map(() => '?').join(',')}) AND created_at>=datetime('now','-60 days') ORDER BY id DESC`,
-    localPhone(phone), normPhone(phone), ...ACTIVE),
+  // البحث برقم المتصل غير في متجر الرقم اللي تعيّطلو
+  findOrdersByPhone: (phone) => db.all(`SELECT * FROM orders WHERE shop_id=? AND (phone=? OR wa_phone=?) AND status IN (${ACTIVE.map(() => '?').join(',')}) AND created_at>=datetime('now','-60 days') ORDER BY id DESC`,
+    requireShop(), localPhone(phone), normPhone(phone), ...ACTIVE),
   missing(order) {
     const e = validateOrder(order).errors.join(' ');
     return [/البلدية/.test(e) && 'commune', /العنوان/.test(e) && 'address', /اسم/.test(e) && 'customer_name'].filter(Boolean);

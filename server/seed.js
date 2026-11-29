@@ -11,6 +11,7 @@ const FAR_SOUTH = [1, 8, 11, 33, 37, 49, 50, 52, 53, 54, 56, 58];
 export function seedIfEmpty({ quiet = false } = {}) {
   if (db.get('SELECT COUNT(*) n FROM users').n) return false;
   db.tx(() => {
+    db.insert('shops', { name: 'General Products', niche: 'منتجات متنوعة', slug: 'general-products' });
     db.insert('users', { email: 'admin@zinor.local', name: 'المشرف', role: 'admin', password_hash: hashPassword('admin12345') });
     db.insert('users', { email: 'agent@zinor.local', name: 'سارة (موظفة)', role: 'agent', password_hash: hashPassword('agent12345') });
 
@@ -21,7 +22,7 @@ export function seedIfEmpty({ quiet = false } = {}) {
       ['ZN-EAR-04', 'كيتمان بلوتوث برو', 'Écouteurs Bluetooth Pro', 'ecouteur,écouteurs,كيتمان,kitman,airpods,bluetooth,بلوتوث,سماعات', 'سماعات لاسلكية مع علبة شحن، 24 ساعة', 2800, 60],
       ['ZN-SKN-05', 'كوفري العناية بالوجه', 'Coffret soin visage', 'coffret,soin,كوفري,كريم,creme,crème,عناية,skincare', 'كريم + سيروم + غسول، لكل أنواع البشرة', 3900, 0],
     ];
-    for (const [sku, name, name_fr, keywords, description, price, stock] of products) db.insert('products', { sku, name, name_fr, keywords, description, price, stock });
+    for (const [sku, name, name_fr, keywords, description, price, stock] of products) db.insert('products', { shop_id: 1, sku, name, name_fr, keywords, description, price, stock });
 
     for (const w of WILAYAS) {
       const tier = w.code === 16 ? [500, 300] : CENTER.includes(w.code) ? [600, 400] : FAR_SOUTH.includes(w.code) ? [1400, 900] : [800, 450];
@@ -34,9 +35,9 @@ export function seedIfEmpty({ quiet = false } = {}) {
     db.insert('carrier_accounts', { carrier_code: 'yalidine', label: 'Yalidine', mode: 'simulation', status: 'simulation', credentials: encrypt({}) });
     db.insert('carrier_rules', { priority: 10, wilaya_code: 31, delivery_method: null, carrier_account_id: 2 }); // وهران → Yalidine
 
-    db.insert('store_accounts', { platform: 'shopify', label: 'متجر Shopify', mode: 'simulation', status: 'simulation', credentials: encrypt({ webhook_secret: randomToken(16) }) });
-    db.insert('store_accounts', { platform: 'woocommerce', label: 'موقع WooCommerce', mode: 'simulation', status: 'simulation', credentials: encrypt({ webhook_secret: randomToken(16) }) });
-    db.insert('store_accounts', { platform: 'youcan', label: 'متجر YouCan', mode: 'live', status: 'needs_config', credentials: encrypt({}) });
+    db.insert('store_accounts', { shop_id: 1, platform: 'shopify', label: 'متجر Shopify', mode: 'simulation', status: 'simulation', credentials: encrypt({ webhook_secret: randomToken(16) }) });
+    db.insert('store_accounts', { shop_id: 1, platform: 'woocommerce', label: 'موقع WooCommerce', mode: 'simulation', status: 'simulation', credentials: encrypt({ webhook_secret: randomToken(16) }) });
+    db.insert('store_accounts', { shop_id: 1, platform: 'youcan', label: 'متجر YouCan', mode: 'live', status: 'needs_config', credentials: encrypt({}) });
 
     // طلبات تاريخية وهمية للوحة (الإحصائيات وretour حسب الولاية)
     const demo = [
@@ -51,7 +52,7 @@ export function seedIfEmpty({ quiet = false } = {}) {
       const fee = db.get('SELECT home_price FROM delivery_rates WHERE wilaya_code=?', wc).home_price;
       const created = `datetime('now', '-${12 - i} days')`;
       const id = db.insert('orders', {
-        number: `ZN${1001 + i}`, source: ['store', 'whatsapp', 'manual'][i % 3], store_platform: i % 3 === 0 ? 'shopify' : null, customer_name: name, phone,
+        number: `ZN${1001 + i}`, shop_id: 1, source: ['store', 'whatsapp', 'manual'][i % 3], store_platform: i % 3 === 0 ? 'shopify' : null, customer_name: name, phone,
         wilaya_code: wc, commune: 'وسط المدينة', address: 'عنوان تجريبي', delivery_method: 'home', items_total: pr, delivery_fee: fee, total: pr + fee, status,
         carrier_code: status === 'new' ? null : 'zr_express', carrier_account_id: status === 'new' ? null : 1, tracking: status === 'new' ? null : `ZR-DEMO${i}`, notes: 'بيانات تجريبية',
       });

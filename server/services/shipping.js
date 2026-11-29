@@ -1,5 +1,6 @@
 // الإرسال لشركات التوصيل + تتبع الحالات + إعادة المحاولة الآمنة
 import { db, now } from '../db.js';
+import { runInShop } from '../shop-context.js';
 import { loadAccount } from './accounts.js';
 import { SHIP_STATUS, ConnectorError, mapStatus } from '../connectors/carriers/base.js';
 import { getOrder, orderItems, setOrderStatus, validateOrder, adjustStock } from './orders.js';
@@ -41,7 +42,7 @@ function shipmentInput(order, account, reference) {
     method: order.delivery_method, stopdesk: desk, products: items.map((i) => `${i.name} x${i.qty}`).join(', '),
     codAmount: order.total, declaredValue: order.items_total,
     weightKg: items.reduce((s, i) => s + (db.get('SELECT weight_kg FROM products WHERE id=?', i.product_id)?.weight_kg || 0.5) * i.qty, 0),
-    originWilayaCode: getSetting('store').origin_wilaya, note: order.notes || '',
+    originWilayaCode: getSetting('store', order.shop_id).origin_wilaya, note: order.notes || '',
   };
 }
 
@@ -142,7 +143,12 @@ async function verifyUnknown(ship, { actor, user, recreate }) {
 // ───────────── أحداث الحالة (webhook / تحقق دوري / محاكاة) ─────────────
 const ts = (x) => (x ? new Date(String(x).replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(String(x)) ? '' : 'Z')).getTime() : null);
 
-export function applyCarrierEvent(shipment, ev, { source = 'webhook' } = {}) {
+// الحدث يتعالج دايماً في متجر الطلب (حتى إذا جا من webhook ولا من التحقق الدوري)
+export function applyCarrierEvent(shipment, ev, opts = {}) {
+  const o = db.get('SELECT shop_id FROM orders WHERE id=?', shipment.order_id);
+  return runInShop(o?.shop_id ?? null, () => applyCarrierEventInShop(shipment, ev, opts));
+}
+function applyCarrierEventInShop(shipment, ev, { source = 'webhook' } = {}) {
   const account = loadAccount('carrier', shipment.carrier_account_id, { includeDeleted: true });
   const status = mapStatus(account.connector, account, ev.externalStatus);
   const key = `${shipment.carrier_code}:${shipment.tracking}:${ev.eventId || `${ev.externalStatus}:${ev.occurredAt || ''}`}`;

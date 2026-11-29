@@ -68,6 +68,8 @@ before(async () => {
   srv = await start({ port: 0, quiet: true });
   base = `http://127.0.0.1:${srv.server.address().port}`;
   cookie = (await fetch(base + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'admin@zinor.local', password: 'admin12345' }) })).headers.get('set-cookie').split(';')[0];
+  // المكالمات الواردة تتوجّه للمتجر حسب الرقم اللي تعيّطلو
+  await fetch(base + '/api/shops/1', { method: 'PUT', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ call_number: '+21321000000' }) });
 });
 after(async () => { setClock(null); await srv.close(); sbx.close(); fs.rmSync(dir, { recursive: true, force: true }); });
 async function call(method, url, body) {
@@ -167,17 +169,17 @@ test('المكالمة بصوت Puck: «بلا مقدّمة مسجّلة» → P
 
 test('وسط المكالمة: إذا SpyBox فشل ولا تعطّل فوق الحد، المكالمة تكمّل بـ <Say>', async () => {
   const s = (await call('GET', '/api/calls')).recent[0];
-  const inb = await turn({ direction: 'inbound', from: '+213661300002', provider_call_id: 'CA-sb-in' });
+  const inb = await turn({ direction: 'inbound', from: '+213661300002', to: '+21321000000', provider_call_id: 'CA-sb-in' });
   assert.ok(inb.twiml);
   // فشل التوليد
   await setCalls({ scripts: { outbound_opening: 'فشلتوليد سلام', inbound_opening: 'بطيء سلام، معاك متجر Zinor' } });
   const t0 = Date.now();
-  const slow = await turn({ direction: 'inbound', from: '+213661300009', provider_call_id: 'CA-sb-slow' });
+  const slow = await turn({ direction: 'inbound', from: '+213661300009', to: '+21321000000', provider_call_id: 'CA-sb-slow' });
   assert.ok(Date.now() - t0 < 2900, 'ما استناش أكثر من الحد');
   assert.match(slow.twiml, /<Say[^>]*>[^<]*زينور/, 'رجع لـ <Say> بنفس النص المخصّص للصوت');
   assert.ok(s);
   // التوليد البطيء يكمّل في الخلفية ويتخزّن للمكالمة الجاية
   await new Promise((r) => setTimeout(r, 3600));
-  const again = await turn({ direction: 'inbound', from: '+213661300010', provider_call_id: 'CA-sb-slow2' });
+  const again = await turn({ direction: 'inbound', from: '+213661300010', to: '+21321000000', provider_call_id: 'CA-sb-slow2' });
   assert.match(again.twiml, /<Play>[^<]*tts\/sb-/, 'المرة الجاية: من الذاكرة بصوت Puck');
 });

@@ -1,4 +1,5 @@
 import { db } from '../db.js';
+import { currentShopId, getShop } from '../shop-context.js';
 
 // القيم الافتراضية — كلها قابلة للتعديل من اللوحة
 export const DEFAULTS = {
@@ -67,17 +68,22 @@ export const DEFAULTS = {
   },
 };
 
-export function getSetting(key) {
-  const row = db.get('SELECT value FROM settings WHERE key=?', key);
+// إعدادات كل متجر مستقلة: shop:<id>:<key> ← وإلا الإعداد العام (قبل التعدد) ← وإلا الافتراضي
+const rowKey = (key, shopId) => (shopId == null ? key : `shop:${shopId}:${key}`);
+export function getSetting(key, shopId = currentShopId()) {
   const def = DEFAULTS[key];
-  if (!row) return structuredClone(def);
-  const v = JSON.parse(row.value);
-  return def && typeof def === 'object' && !Array.isArray(def) ? deepMerge(structuredClone(def), v) : v;
+  const own = shopId != null ? db.get('SELECT value FROM settings WHERE key=?', rowKey(key, shopId)) : null;
+  const row = own || db.get('SELECT value FROM settings WHERE key=?', key);
+  let v = row ? JSON.parse(row.value) : structuredClone(def);
+  if (row && def && typeof def === 'object' && !Array.isArray(def)) v = deepMerge(structuredClone(def), v);
+  // اسم المتجر الافتراضي = اسم متجر Zinor إذا ما تبدّلش
+  if (key === 'store' && shopId != null && !own) { const shop = getShop(shopId); if (shop) v = { ...v, name: shop.name }; }
+  return v;
 }
-export function setSetting(key, value) {
-  db.run('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', key, JSON.stringify(value));
+export function setSetting(key, value, shopId = currentShopId()) {
+  db.run('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', rowKey(key, shopId), JSON.stringify(value));
 }
-export const allSettings = () => Object.fromEntries(Object.keys(DEFAULTS).map((k) => [k, getSetting(k)]));
+export const allSettings = (shopId = currentShopId()) => Object.fromEntries(Object.keys(DEFAULTS).map((k) => [k, getSetting(k, shopId)]));
 
 function deepMerge(a, b) {
   for (const [k, v] of Object.entries(b || {})) {

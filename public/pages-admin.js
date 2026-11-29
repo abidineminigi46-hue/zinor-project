@@ -1,5 +1,6 @@
 import { state, esc, $, $$, api, act, toast, modal, dzd, fmtDate, connBadge, docsBadge, carrierName, wilayaName, wilayaOptions, options, isAdmin, icon } from './core.js';
 import { loadMeta } from './app.js';
+import { assignSelect } from './pages-shops.js';
 
 // ───────────── المنتجات ─────────────
 export async function productsPage(main) {
@@ -9,7 +10,7 @@ export async function productsPage(main) {
     ${products.map((p) => `<tr data-id="${p.id}"><td class="mono small">${esc(p.sku)}</td><td><input data-k="name" value="${esc(p.name)}"></td><td><input data-k="name_fr" value="${esc(p.name_fr || '')}"></td>
       <td><input data-k="keywords" value="${esc(p.keywords)}" style="min-width:200px"></td><td><input data-k="price" type="number" value="${p.price}" style="width:100px"></td>
       <td><input data-k="stock" type="number" value="${p.stock}" style="width:80px">${p.stock <= 0 ? ' <span class="badge b-red">نفد</span>' : ''}</td>
-      <td><label class="switch"><input type="checkbox" data-k="active" ${p.active ? 'checked' : ''}></label></td><td>${isAdmin() ? '<button class="btn sm" data-save>حفظ</button>' : ''}</td></tr>`).join('')}</tbody></table></div>`;
+      <td><label class="switch"><input type="checkbox" data-k="active" ${p.active ? 'checked' : ''}></label></td><td>${state.meta.currentShop == null && isAdmin() ? assignSelect('product', p.id) : isAdmin() ? '<button class="btn sm" data-save>حفظ</button>' : ''}</td></tr>`).join('')}</tbody></table></div>`;
   if (!isAdmin()) $$('input', main).forEach((i) => i.disabled = true);
   $$('[data-save]').forEach((b) => b.onclick = () => {
     const tr = b.closest('tr'), body = {};

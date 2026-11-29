@@ -4,12 +4,17 @@
   "description": "متجر إلكتروني جزائري مع واتساب بالذكاء الاصطناعي، ربط المتاجر وشركات التوصيل، ولوحة تحكّم عربية",
   "type": "module",
   "private": true,
-  "engines": { "node": ">=22.13" },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning server/index.js",
     "dev": "node --disable-warning=ExperimentalWarning --watch server/index.js",
     "seed": "node --disable-warning=ExperimentalWarning server/seed.js --reset",
-    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js"
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
+    "db:check": "node --disable-warning=ExperimentalWarning scripts/db-shops.js check",
+    "db:backup": "node --disable-warning=ExperimentalWarning scripts/db-shops.js backup",
+    "db:restore": "node --disable-warning=ExperimentalWarning scripts/db-shops.js restore"
   },
   "optionalDependencies": {
     "@anthropic-ai/sdk": "^1.0.0"

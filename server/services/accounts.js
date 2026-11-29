@@ -1,5 +1,6 @@
 // حسابات الربط (شركات التوصيل + المتاجر): إضافة، تعديل، تفعيل، تعطيل، نزع الربط
 import { db, now } from '../db.js';
+import { requireShop, shopWhere } from '../shop-context.js';
 import { encrypt, decrypt, maskSecrets, randomToken } from '../crypto.js';
 import { CARRIERS, getCarrier } from '../connectors/carriers/index.js';
 import { STORES, getStoreConnector } from '../connectors/stores/index.js';
@@ -15,7 +16,8 @@ export function loadAccount(kind, id, { includeDeleted = false } = {}) {
   const K = KINDS[kind];
   const a = db.get(`SELECT * FROM ${K.table} WHERE id=? ${includeDeleted ? '' : 'AND deleted_at IS NULL'}`, id);
   if (!a) return null;
-  a.credentials = decrypt(a.credentials);
+  // إذا APP_SECRET_KEY تبدّل، المفاتيح القديمة ما تتقراش: الحساب يبان «خطأ» بلا ما يطيح الخادم
+  try { a.credentials = decrypt(a.credentials); } catch { a.credentials = {}; a.credentials_unreadable = true; }
   a.settings = JSON.parse(a.settings || '{}');
   a.code = a[K.codeCol];
   a.connector = K.get(a.code);
@@ -25,6 +27,7 @@ export function loadAccount(kind, id, { includeDeleted = false } = {}) {
 export function computeStatus(a) {
   if (a.deleted_at) return 'removed';
   if (!a.enabled) return 'disabled';
+  if (a.credentials_unreadable) return 'error';
   if (a.mode === 'simulation') return 'simulation';
   const fields = (a.connector?.credentialFields || []).filter((f) => !f.optional);
   if (fields.some((f) => !a.credentials?.[f.key])) return 'needs_config';
@@ -36,7 +39,7 @@ export function publicAccount(kind, a) {
   const c = a.connector;
   const out = {
     id: a.id, kind, code: a.code, label: a.label, mode: a.mode, enabled: !!a.enabled, is_default: !!a.is_default,
-    status: computeStatus(a), last_error: a.last_error, last_test_at: a.last_test_at, last_event_at: a.last_event_at,
+    shop_id: a.shop_id ?? null, status: computeStatus(a), last_error: a.credentials_unreadable ? 'المفاتيح المحفوظة ما تتقراش (APP_SECRET_KEY تبدّل) — عاود دخّلها' : a.last_error, last_test_at: a.last_test_at, last_event_at: a.last_event_at,
     settings: Object.fromEntries(Object.entries(a.settings).filter(([k]) => !k.startsWith('sim_'))),
     credentials: maskSecrets(a.credentials, c?.credentialFields || []), created_at: a.created_at, deleted_at: a.deleted_at,
   };
@@ -47,7 +50,9 @@ export function publicAccount(kind, a) {
 
 export function listAccounts(kind, { includeDeleted = false } = {}) {
   const K = KINDS[kind];
-  return db.all(`SELECT id FROM ${K.table} ${includeDeleted ? '' : 'WHERE deleted_at IS NULL'} ORDER BY id`)
+  // حسابات المتاجر الخارجية تاع المتجر الحالي برك؛ شركات التوصيل مشتركة
+  const w = kind === 'store' ? shopWhere() : { sql: '1=1', params: [] };
+  return db.all(`SELECT id FROM ${K.table} WHERE ${w.sql} ${includeDeleted ? '' : 'AND deleted_at IS NULL'} ORDER BY id`, ...w.params)
     .map((r) => publicAccount(kind, loadAccount(kind, r.id, { includeDeleted: true })));
 }
 
@@ -63,6 +68,7 @@ export function createAccount(kind, { code, label, mode = 'simulation', credenti
   const conn = K.get(code);
   if (!conn) throw httpErr(400, 'منصّة/شركة غير مدعومة — لازم يتزاد موصّل (شوف docs/CONNECTORS.md)');
   const id = db.insert(K.table, {
+    ...(kind === 'store' ? { shop_id: requireShop() } : {}),
     [K.codeCol]: code, label: label || conn.name, mode, credentials: encrypt(clean(credentials)), settings: JSON.stringify(settings), enabled: 1,
   });
   if (kind === 'carrier' && !db.get('SELECT id FROM carrier_accounts WHERE is_default=1 AND deleted_at IS NULL AND id<>?', id)) {

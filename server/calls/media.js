@@ -1,5 +1,6 @@
 // تسجيلات المقدّمة (MP3/WAV) + ملفات الصوت المولّدة — تتخزّن في data/media وتتعرض بروابط موقّعة مؤقتة
 import fs from 'node:fs';
+import { requireShop, shopWhere } from '../shop-context.js';
 import path from 'node:path';
 import { config } from '../config.js';
 import { db } from '../db.js';
@@ -26,12 +27,13 @@ export function saveIntro({ name, data }, user) {
   fs.mkdirSync(dir, { recursive: true });
   const file = `${Date.now()}-${randomToken(4)}.${t.ext}`;
   fs.writeFileSync(path.join(dir, file), buf);
-  const id = db.insert('media', { kind: 'intro', name: String(name || 'مقدّمة').slice(0, 80), mime: t.mime, file: `intros/${file}`, size: buf.length, uploaded_by: user?.id ?? null });
+  const id = db.insert('media', { shop_id: requireShop(), kind: 'intro', name: String(name || 'مقدّمة').slice(0, 80), mime: t.mime, file: `intros/${file}`, size: buf.length, uploaded_by: user?.id ?? null });
   return db.get('SELECT * FROM media WHERE id=?', id);
 }
 
-export const listMedia = () => db.all("SELECT id, name, mime, size, created_at FROM media WHERE kind='intro' ORDER BY id DESC");
-export const getMedia = (id) => db.get('SELECT * FROM media WHERE id=?', id);
+// التسجيلات تاع كل متجر وحدها
+export function listMedia() { const w = shopWhere(); return db.all(`SELECT id, name, mime, size, created_at FROM media WHERE kind='intro' AND ${w.sql} ORDER BY id DESC`, ...w.params); }
+export function getMedia(id) { const w = shopWhere(); return db.get(`SELECT * FROM media WHERE id=? AND ${w.sql}`, id, ...w.params); }
 export function deleteMedia(id) {
   const m = getMedia(id);
   if (!m) return;

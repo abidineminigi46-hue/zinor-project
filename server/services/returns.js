@@ -1,5 +1,6 @@
 // الروتور: (1) طرد ما تسلّمش ورجع (RTO)  (2) طلب روتور من الزبون بعد الاستلام
 import { db, now } from '../db.js';
+import { shopWhere } from '../shop-context.js';
 import { getOrder, adjustStock, setOrderStatus } from './orders.js';
 import { getSetting } from './settings.js';
 import { loadAccount, httpErr } from './accounts.js';
@@ -50,7 +51,7 @@ export async function createCustomerReturn(order, reasonText, { conversationId, 
 
 export async function decideReturn(id, accept, { user, note } = {}) {
   const r = db.get('SELECT * FROM returns WHERE id=?', id);
-  if (!r) throw httpErr(404, 'الروتور غير موجود');
+  if (!r || !getOrder(r.order_id)) throw httpErr(404, 'الروتور غير موجود');
   if (!['needs_review', 'requested'].includes(r.status)) throw httpErr(409, 'تقرّر من قبل');
   db.update('returns', id, { status: accept ? 'accepted' : 'rejected', decided_by: user?.id ?? null, decision_note: note ?? null, updated_at: now() });
   audit(accept ? 'return.accept' : 'return.reject', { user, entity: 'returns', entityId: id, details: { note } });
@@ -105,7 +106,8 @@ export function onShipmentReturnPhase(order, shipment, status, reason) {
 
 export function receiveReturn(id, { user, actor } = {}) {
   const r = db.get('SELECT * FROM returns WHERE id=?', id);
-  if (!r || r.status === 'returned_to_stock') return { ok: true };
+  if (!r || !getOrder(r.order_id)) throw httpErr(404, 'الروتور غير موجود');
+  if (r.status === 'returned_to_stock') return { ok: true };
   db.tx(() => {
     db.update('returns', id, { status: 'returned_to_stock', updated_at: now() });
     adjustStock(r.order_id, +1);
@@ -116,6 +118,7 @@ export function receiveReturn(id, { user, actor } = {}) {
 }
 
 export function listReturns() {
+  const w = shopWhere('o.shop_id');
   return db.all(`SELECT r.*, o.number, o.customer_name, o.phone, o.wilaya_code, o.total, o.carrier_code, o.tracking
-    FROM returns r JOIN orders o ON o.id=r.order_id ORDER BY r.id DESC LIMIT 300`);
+    FROM returns r JOIN orders o ON o.id=r.order_id WHERE ${w.sql} ORDER BY r.id DESC LIMIT 300`, ...w.params);
 }

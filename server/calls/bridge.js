@@ -4,6 +4,7 @@
 //   Twilio ──(كلام الزبون)──▶ n8n ──(turn موقّع)──▶ Zinor ──(TwiML)──▶ n8n ──▶ Twilio
 //   Twilio ──(حالة المكالمة)──▶ n8n ──(event موقّع)──▶ Zinor
 import { config, callsBridgeReady } from '../config.js';
+import { getShop } from '../shop-context.js';
 import { hmac, safeEqual } from '../crypto.js';
 import { getMedia, signedUrl } from './media.js';
 import { voiceInfo, synthesize } from './voices.js';
@@ -31,7 +32,9 @@ export const n8nProvider = {
   name: 'twilio-via-n8n',
   async dial(call) {
     if (!callsBridgeReady()) throw new Error('ربط n8n ناقص: N8N_CALL_START_URL / N8N_CALL_TURN_URL / CALLS_WEBHOOK_SECRET');
-    const body = JSON.stringify({ event: 'call.start', call_id: call.id, to: toE164(call.phone), turn_url: `${config.calls.n8nTurnUrl}?call_id=${call.id}`, machine_detection: true });
+    // n8n يعيّط من رقم المتجر صاحب الطلب (إذا محدّد) — وإلا TWILIO_FROM_NUMBER
+    const shop = getShop(call.shop_id);
+    const body = JSON.stringify({ event: 'call.start', call_id: call.id, shop_id: call.shop_id ?? null, shop: shop?.name || null, from: shop?.call_number || null, to: toE164(call.phone), turn_url: `${config.calls.n8nTurnUrl}?call_id=${call.id}`, machine_detection: true });
     const { ts, sig } = sign(body);
     let res;
     try {

@@ -12,6 +12,7 @@ import { seedIfEmpty } from './seed.js';
 import { runDue } from './calls/engine.js';
 import { verifySigned, mediaPath } from './calls/media.js';
 import fs from 'node:fs';
+import { runInShop, getShop, defaultShop } from './shop-context.js';
 
 const PUBLIC = path.join(ROOT, 'public');
 
@@ -36,6 +37,23 @@ export function createServer() {
           if (!req.user) return send(res, 401, { error: 'لازم تدخل' });
           // حماية CSRF بسيطة: طلبات التعديل لازم تكون JSON من نفس الأصل
           if (req.method !== 'GET' && !String(req.headers['content-type'] || '').includes('application/json')) return send(res, 415, { error: 'JSON مطلوب' });
+        }
+        // المتجر الحالي: رأس X-Zinor-Shop من اللوحة (رقم، ولا "unassigned" للبيانات القديمة — للمشرف)
+        let shopId;
+        if (router === api && req.user) {
+          const h = String(req.headers['x-zinor-shop'] || '').trim();
+          if (h === 'unassigned') {
+            if (req.user.role !== 'admin') return send(res, 403, { error: 'البيانات غير المنسوبة للمشرف برك' });
+            shopId = null;
+          } else if (h) {
+            const sh = getShop(h);
+            if (!sh || (!sh.active && req.user.role !== 'admin')) return send(res, 404, { error: 'المتجر غير موجود' });
+            shopId = sh.id;
+          } else shopId = defaultShop()?.id ?? null;
+          const open = ['/api/me', '/api/meta', '/api/logout', '/api/shops'].includes(pathname);
+          if (shopId == null && req.user.role !== 'admin' && !open) return send(res, 409, { error: 'ما كانش متجر مفعّل — المشرف لازم يزيد متجر' });
+          await runInShop(shopId, async () => { for (const fn of fns) await fn(req, res); });
+          return;
         }
         for (const fn of fns) await fn(req, res);
         return;
