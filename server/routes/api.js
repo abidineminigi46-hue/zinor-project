@@ -1,6 +1,6 @@
 import { Router, send } from '../http.js';
 import { db, now } from '../db.js';
-import { config, waLive, aiLive } from '../config.js';
+import { config, waLive, aiLive, reviewMode as reviewModeFlag } from '../config.js';
 import { login, logout, sessionCookie } from '../auth.js';
 import { hashPassword, hmac } from '../crypto.js';
 import { WILAYAS, wilayaByCode, findWilaya } from '../data/wilayas.js';
@@ -54,6 +54,7 @@ api.get('/api/meta', (req, res) => send(res, 200, {
   carrierAccounts: listAccounts('carrier', { includeDeleted: true }).map((a) => ({ id: a.id, label: a.label, code: a.code, enabled: a.enabled, removed: !!a.deleted_at })),
   storeAccounts: listAccounts('store', { includeDeleted: true }).map((a) => ({ id: a.id, label: a.label, code: a.code })),
   shops: listShops(req.user.role === 'admin').map((x) => ({ id: x.id, name: x.name, niche: x.niche, active: !!x.active })), currentShop: currentShopId() ?? null,
+  reviewMode: reviewModeFlag,
   engine: { whatsapp: waLive() ? 'live' : 'simulation', ai: engineName(), aiKey: aiLive(), model: config.ai.model },
   publicUrl: config.publicUrl,
 }));

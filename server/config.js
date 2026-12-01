@@ -49,6 +49,14 @@ export const config = {
   },
 };
 
+// وضع المراجعة: نخدمو على نسخة من القاعدة بلا ما يخرج حتى طلب حقيقي (واتساب، n8n/Twilio، SpyBox، ElevenLabs، Claude، شركات التوصيل، المتاجر)
+export const reviewMode = env('ZINOR_REVIEW_MODE') === '1';
+if (reviewMode) {
+  Object.assign(config.wa, { token: '', phoneNumberId: '', appSecret: '' });
+  Object.assign(config.calls, { n8nStartUrl: '', n8nTurnUrl: '' });
+  config.ai.apiKey = ''; config.elevenlabs.apiKey = ''; config.spybox.apiKey = '';
+}
+
 export const waLive = () => Boolean(config.wa.token && config.wa.phoneNumberId);
 export const aiLive = () => Boolean(config.ai.apiKey);
 export const callsBridgeReady = () => Boolean(config.calls.n8nStartUrl && config.calls.n8nTurnUrl && config.calls.webhookSecret);

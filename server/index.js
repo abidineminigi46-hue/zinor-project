@@ -1,6 +1,6 @@
 import http from 'node:http';
 import path from 'node:path';
-import { config, ROOT, waLive, aiLive, isMain } from './config.js';
+import { config, ROOT, waLive, aiLive, isMain, reviewMode } from './config.js';
 import { openDb, db } from './db.js';
 import { readBody, send, serveStatic } from './http.js';
 import { currentUser } from './auth.js';
@@ -98,7 +98,9 @@ export function start({ port = config.port, dbFile = config.dbPath, quiet = fals
     });
     server.listen(port, () => {
     if (!quiet) {
-      console.log(`\n✅ Zinor يخدم على ${config.publicUrl}`);
+      if (reviewMode) console.log('\n🔒 وضع المراجعة: بلا واتساب/مكالمات/SpyBox/Claude حقيقي، وكل حسابات المتاجر وشركات التوصيل بالمحاكاة');
+      console.log(`\n✅ Zinor يخدم على http://localhost:${port}`);
+      console.log(`   قاعدة البيانات: ${dbFile}`);
       console.log(`   لوحة التحكّم: ${config.publicUrl}/admin`);
       console.log(`   واتساب: ${waLive() ? 'مربوط (Cloud API)' : 'محاكاة — جرّب من "محاكي واتساب" في اللوحة'}`);
       console.log(`   الذكاء الاصطناعي: ${aiLive() ? 'Claude (' + config.ai.model + ')' : 'المحرّك المحلي (بلا مفتاح)'}\n`);

@@ -72,6 +72,7 @@ function layout() {
     <div class="main"><header class="top"><button class="btn sm menu" id="menu">${icon('menu')}</button>
       <label class="shop-pick">${icon('shops')}<select id="shoppick" aria-label="المتجر النشط">${shopOptions()}</select></label>
       <div class="grow"></div>
+      ${state.meta.reviewMode ? '<span class="badge b-red" title="ZINOR_REVIEW_MODE=1">وضع المراجعة — بلا إرسال حقيقي</span>' : ''}
       <span class="badge ${e.whatsapp === 'live' ? 'b-green' : 'b-violet'}" title="WhatsApp Cloud API">واتساب: ${e.whatsapp === 'live' ? 'مربوط' : 'محاكاة'}</span>
       <span class="badge ${e.ai === 'claude' ? 'b-green' : 'b-violet'}" title="${esc(e.model)}">الذكاء: ${e.ai === 'claude' ? 'Claude' : 'المحرّك المحلي'}</span>
     </header><main class="content" id="main"></main></div></div>`;

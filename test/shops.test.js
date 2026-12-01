@@ -259,3 +259,29 @@ test('ترقية + لوحة التحكم: «غير منسوب» يبيّن ال�
     assert.ok(un.unassigned.products >= 1, 'منتج مستعمل في طلبات غير منسوبة ما يتنقلش وحدو');
   } finally { child.kill(); fs.rmSync(d3, { recursive: true, force: true }); }
 });
+
+test('وضع المراجعة (ZINOR_REVIEW_MODE=1): نسخة من القاعدة بلا حتى إرسال حقيقي، و DB_PATH يغلب على .env', async () => {
+  const d4 = fs.mkdtempSync(path.join(os.tmpdir(), 'zinor-review-'));
+  fs.copyFileSync(new URL('./fixtures/pre-shops-1b794f5.db', import.meta.url), path.join(d4, 'review.db'));
+  const { DatabaseSync } = await import('node:sqlite');
+  const raw = new DatabaseSync(path.join(d4, 'review.db')); raw.exec("UPDATE carrier_accounts SET mode='live'; UPDATE store_accounts SET mode='live'"); raw.close();
+  const { spawn } = await import('node:child_process');
+  const port = 30000 + Math.floor(Math.random() * 20000);
+  const env = { ...process.env, ZINOR_REVIEW_MODE: '1', PORT: String(port), DB_PATH: path.join(d4, 'review.db'), APP_SECRET_KEY: 'e'.repeat(64),
+    WA_ACCESS_TOKEN: 'real-token', WA_PHONE_NUMBER_ID: '123', SPYBOX_API_KEY: 'sbx_live_real', ANTHROPIC_API_KEY: 'sk-real', N8N_CALL_START_URL: 'https://n8n.example/x', N8N_CALL_TURN_URL: 'https://n8n.example/t' };
+  const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', new URL('../server/index.js', import.meta.url).pathname], { env, stdio: 'ignore' });
+  try {
+    const b2 = `http://127.0.0.1:${port}`;
+    for (let i = 0; i < 50; i++) { try { if ((await fetch(b2 + '/health')).ok) break; } catch {} await new Promise((r) => setTimeout(r, 100)); }
+    const ck = (await fetch(b2 + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'admin@zinor.local', password: 'admin12345' }) })).headers.get('set-cookie').split(';')[0];
+    const get = async (u, shop) => (await fetch(b2 + u, { headers: { cookie: ck, ...(shop ? { 'x-zinor-shop': shop } : {}) } })).json();
+    const m = await get('/api/meta');
+    assert.equal(m.reviewMode, true);
+    assert.equal(m.engine.whatsapp, 'simulation', 'واتساب ما يبعثش حقيقي');
+    assert.equal(m.engine.ai, 'mock', 'Claude ما يتخلّصش');
+    assert.equal((await get('/api/voices/spybox')).configured, false, 'SpyBox مطفي');
+    assert.ok((await get('/api/integrations/carrier', 'unassigned')).accounts.every((a) => a.mode === 'simulation'), 'شركات التوصيل بالمحاكاة');
+    assert.ok((await get('/api/integrations/store', 'unassigned')).accounts.every((a) => a.mode === 'simulation'), 'المتاجر بالمحاكاة');
+    assert.ok(fs.readdirSync(path.join(d4, 'backups')).some((f) => f.includes('pre-shops')), 'النسخة تاع المراجعة عندها نسخة احتياطية');
+  } finally { child.kill(); fs.rmSync(d4, { recursive: true, force: true }); }
+});

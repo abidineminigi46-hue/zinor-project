@@ -5,7 +5,7 @@ import { encrypt, decrypt, maskSecrets, randomToken } from '../crypto.js';
 import { CARRIERS, getCarrier } from '../connectors/carriers/index.js';
 import { STORES, getStoreConnector } from '../connectors/stores/index.js';
 import { audit } from './audit.js';
-import { config } from '../config.js';
+import { config, reviewMode } from '../config.js';
 
 const KINDS = {
   carrier: { table: 'carrier_accounts', codeCol: 'carrier_code', get: getCarrier, all: CARRIERS },
@@ -20,6 +20,7 @@ export function loadAccount(kind, id, { includeDeleted = false } = {}) {
   try { a.credentials = decrypt(a.credentials); } catch { a.credentials = {}; a.credentials_unreadable = true; }
   a.settings = JSON.parse(a.settings || '{}');
   a.code = a[K.codeCol];
+  if (reviewMode) a.mode = 'simulation'; // وضع المراجعة: حتى حساب حقيقي يخدم بالمحاكاة
   a.connector = K.get(a.code);
   return a;
 }
