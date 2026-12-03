@@ -1,4 +1,4 @@
-import { state, esc, $, $$, api, act, toast, modal, dzd, fmtDate, orderBadge, shipBadge, retBadge, carrierName, wilayaName, wilayaOptions, options, icon } from './core.js';
+import { state, esc, $, $$, api, act, toast, modal, dzd, fmtDate, orderBadge, shipBadge, retBadge, carrierName, wilayaName, wilayaOptions, options, icon, emptyState } from './core.js';
 import { msgHtml, setCleanup, bindRows, shipmentBlock, bindShipmentActions } from './app.js';
 
 // ───────────── صندوق واتساب ─────────────
@@ -73,7 +73,7 @@ export async function shippingPage(main) {
         <td class="small">${esc(s.failure_reason || s.last_error || s.last_note || '')}</td><td>${orderBadge(s.order_status)}</td>
         <td><div class="row">${s.state === 'created' ? `<button class="btn sm" data-refresh="${s.id}" title="تحديث من الشركة">${icon('refresh')}</button>` : `<a class="btn sm" href="#/orders/${s.order_id}">عاود</a>`}
           ${s.state === 'created' && s.carrier_mode === 'simulation' && s.kind === 'outbound' ? `<select data-simsel="${s.id}">${Object.entries(state.meta.shipStatus).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select><button class="btn sm" data-sim="${s.id}">محاكاة</button>` : ''}</div></td></tr>`).join('')}
-      </tbody></table></div>` : '<div class="card empty">ما كانش شحنات هنا 👌</div>'}`;
+      </tbody></table></div>` : emptyState('truck', 'ما كانش شحنات هنا', 'كلش مليح في هاذ القسم.')}`;
     bindRows(body);
     bindShipmentActions(body, render);
   };
@@ -90,7 +90,7 @@ async function renderReturns(body, rerender) {
       <td>${esc(r.customer_name || '')}<div class="mono small muted">${esc(r.phone || '')}</div></td><td class="small">${esc(r.reason || '')}${r.reason_code && r.reason_code !== 'rto' ? `<div class="muted">${esc(reasons[r.reason_code] || '')}</div>` : ''}</td>
       <td>${retBadge(r.status)}</td><td class="mono small">${esc(r.pickup_tracking || (r.type === 'rto' ? r.tracking : '') || '—')}</td><td class="small muted">${esc(r.decision_note || '')}</td>
       <td><div class="row">${r.status === 'needs_review' ? `<button class="btn sm primary" data-acc="${r.id}">قبول</button><button class="btn sm danger" data-rej="${r.id}">رفض</button>` : ''}
-        ${['accepted', 'in_transit'].includes(r.status) ? `<button class="btn sm" data-recv="${r.id}">رجع للمخزن</button>` : ''}</div></td></tr>`).join('')}</tbody></table></div>` : '<div class="card empty">ما كانش روتور</div>'}`;
+        ${['accepted', 'in_transit'].includes(r.status) ? `<button class="btn sm" data-recv="${r.id}">رجع للمخزن</button>` : ''}</div></td></tr>`).join('')}</tbody></table></div>` : emptyState('swap', 'ما كانش روتور', 'الطرود الراجعة وطلبات الروتور تبان هنا.')}`;
   $$('[data-acc]', body).forEach((b) => b.onclick = () => act(() => api('POST', `/api/returns/${b.dataset.acc}/decide`, { accept: true }), 'تقبل الروتور').then(rerender));
   $$('[data-rej]', body).forEach((b) => b.onclick = () => { const note = prompt('سبب الرفض (يتبعث للزبون)'); if (note != null) act(() => api('POST', `/api/returns/${b.dataset.rej}/decide`, { accept: false, note }), 'ترفض').then(rerender); });
   $$('[data-recv]', body).forEach((b) => b.onclick = () => act(() => api('POST', `/api/returns/${b.dataset.recv}/received`), 'رجع للمخزن والمخزون تحدّث').then(rerender));

@@ -1,4 +1,4 @@
-import { state, esc, $, $$, api, act, toast, modal, dzd, fmtDate, isAdmin, icon, setActiveShop } from './core.js';
+import { state, esc, $, $$, api, act, toast, modal, dzd, fmtDate, isAdmin, icon, setActiveShop, emptyState, initials, shopHue } from './core.js';
 import { loadMeta, syncShopBanner } from './app.js';
 
 // قائمة «انقل لمتجر» للبيانات غير المنسوبة (طلب / منتج)
@@ -28,12 +28,12 @@ export async function shopsPage(main) {
   main.innerHTML = `<div class="page-head"><div><h1>المتاجر</h1><div class="muted small">كل متجر عندو منتجاتو، طلباتو، عملاؤو، محادثاتو وإعدادات واتساب والمكالمات تاعو</div></div>
       ${isAdmin() ? `<button class="btn primary" id="newshop">${icon('plus')} متجر جديد</button>` : ''}</div>
     <div class="integ">${d.shops.map((s) => `<div class="card stack ${String(s.id) === String(d.current) ? 'cur-shop' : ''}">
-        <div class="row between"><div><h2>${esc(s.name)}</h2><div class="small muted">${esc(s.niche || 'بلا مجال')} · <span class="mono">${esc(s.slug)}</span></div></div>
+        <div class="row between"><div class="row" style="gap:12px;flex-wrap:nowrap;min-width:0"><span class="shop-av" style="--h:${shopHue(s.id)}">${esc(initials(s.name))}</span><div style="min-width:0"><h2>${esc(s.name)}</h2><div class="small muted">${esc(s.niche || 'بلا مجال')} · <span class="mono">${esc(s.slug)}</span></div></div></div>
           ${s.active ? '<span class="badge b-green">مفعّل</span>' : '<span class="badge b-gray">موقّف</span>'}</div>
         <div class="row small"><span class="badge plain b-blue">${s.counts.products} منتج</span><span class="badge plain b-violet">${s.counts.orders} طلب</span><span class="badge plain b-gold">${s.counts.customers} عميل</span><span class="badge plain b-gray">${s.counts.accounts} حساب خارجي</span></div>
         <dl class="kv small"><dt>رقم واتساب (phone_number_id)</dt><dd class="mono">${esc(s.wa_phone_number_id || '— (الرسائل الواردة ما تتوجّهش لهاذ المتجر)')}</dd>
           <dt>رقم الهاتف (مكالمات)</dt><dd class="mono">${esc(s.call_number || '— (المكالمات الواردة ما تتوجّهش)')}</dd></dl>
-        <div class="row"><button class="btn sm primary" data-open="${s.id}">افتح هاذ المتجر</button>${isAdmin() ? `<button class="btn sm" data-edit="${s.id}">تعديل</button>` : ''}</div></div>`).join('') || '<div class="card empty">ما كانش متجر بعد — زيد أول متجر (مثلاً «General Products»).</div>'}</div>
+        <div class="row">${String(s.id) === String(d.current) ? '<span class="badge b-green plain">مفتوح دابا</span>' : `<button class="btn sm primary" data-open="${s.id}">افتح هاذ المتجر</button>`}${isAdmin() ? `<button class="btn sm" data-edit="${s.id}">تعديل</button>` : ''}</div></div>`).join('') || emptyState('shops', 'ما كانش متجر بعد', 'زيد أول متجر (مثلاً «General Products»)، وكل متجر يكون عندو منتجاتو وطلباتو وعملاؤو.')}</div>
     ${isAdmin() && un && Object.values(un).some(Boolean) ? `<div class="card stack" style="margin-top:14px"><h2>البيانات القديمة غير المنسوبة</h2>
         <div class="small muted">من قبل تعدد المتاجر: ${un.orders} طلب، ${un.products} منتج، ${un.customers} عميل، ${un.conversations} محادثة. ما تتوزّعش وحدها — تنتقل غير كي يكون الربط معروف.</div>
         <div class="row"><button class="btn sm" id="openun">افتح «غير منسوب»</button></div>
@@ -89,12 +89,12 @@ function shopModal(s, done) {
 
 // ───────────── العملاء ─────────────
 export async function customersPage(main) {
-  main.innerHTML = `<div class="page-head"><div><h1>العملاء</h1><div class="muted small">عملاء المتجر الحالي — نفس الرقم في متجر آخر سجلّ مستقل</div></div><input id="cq" placeholder="🔎 رقم ولا اسم"></div><div id="clist"></div>`;
+  main.innerHTML = `<div class="page-head"><div><h1>العملاء</h1><div class="muted small">عملاء المتجر الحالي — نفس الرقم في متجر آخر سجلّ مستقل</div></div></div><div class="toolbar" style="flex-direction:row"><div class="search-xl">${icon('search')}<input id="cq" type="search" placeholder="ابحث برقم الهاتف ولا الاسم" aria-label="ابحث في العملاء"></div></div><div id="clist"></div>`;
   const load = async () => {
     const { customers } = await api('GET', `/api/customers?q=${encodeURIComponent($('#cq').value)}`);
     $('#clist').innerHTML = customers.length ? `<div class="table-wrap"><table><thead><tr><th>الاسم</th><th>واتساب</th><th>هاتف التوصيل</th><th>الطلبات</th><th>المسلّم</th><th>منذ</th><th></th></tr></thead><tbody>
       ${customers.map((c) => `<tr><td>${esc(c.name || '—')}</td><td class="mono">${esc(c.wa_phone ? '+' + c.wa_phone : '—')}</td><td class="mono">${esc(c.phone || '—')}</td><td>${c.orders_count}</td><td>${dzd(c.delivered_total)}</td>
-        <td class="small muted">${fmtDate(c.created_at)}</td><td>${c.conversation_id ? `<a class="btn sm" href="#/inbox/${c.conversation_id}">المحادثة</a>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<div class="card empty">ما كانش عملاء في هاذ المتجر</div>';
+        <td class="small muted">${fmtDate(c.created_at)}</td><td>${c.conversation_id ? `<a class="btn sm" href="#/inbox/${c.conversation_id}">المحادثة</a>` : ''}</td></tr>`).join('')}</tbody></table></div>` : ($('#cq').value ? emptyState('search', 'حتى عميل ما يطابق البحث', 'جرّب رقم آخر.') : emptyState('people', 'ما كانش عملاء في هاذ المتجر بعد', 'العملاء يتزادو وحدهم كي يجي طلب ولا رسالة واتساب.'));
   };
   let t; $('#cq').oninput = () => { clearTimeout(t); t = setTimeout(load, 250); };
   await load();

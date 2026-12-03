@@ -39,7 +39,7 @@ export async function act(fn, okMsg) {
 export function modal(title, bodyHtml, { onSubmit, submitLabel = 'حفظ', wide = false } = {}) {
   const bg = document.createElement('div');
   bg.className = 'modal-bg';
-  bg.innerHTML = `<form class="modal" style="${wide ? 'width:min(860px,100%)' : ''}"><div class="mh"><h2>${esc(title)}</h2><button type="button" class="btn ghost sm" data-x>✕</button></div>
+  bg.innerHTML = `<form class="modal" style="${wide ? 'width:min(860px,100%)' : ''}"><div class="mh"><h2>${esc(title)}</h2><button type="button" class="btn ghost sm icon-btn" data-x aria-label="سكّر">${icon('x')}</button></div>
     <div class="mb">${bodyHtml}</div>${onSubmit ? `<div class="mf"><button type="button" class="btn" data-x>إلغاء</button><button class="btn primary">${esc(submitLabel)}</button></div>` : ''}</form>`;
   document.body.appendChild(bg);
   const close = () => bg.remove();
@@ -95,5 +95,30 @@ export const ICONS = {
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
   refresh: '<path d="M20 11a8 8 0 0 0-14.9-3M4 13a8 8 0 0 0 14.9 3M4 4v4h4M20 20v-4h-4"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  chevron: '<path d="M7 10l5 5 5-5"/>',
+  back: '<path d="M9 6l6 6-6 6"/>',
+  logout: '<path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 17l-5-5 5-5M5 12h11"/>',
+  alert: '<path d="M12 3l9.5 16.5h-19z"/><path d="M12 10v4M12 17.5v.01"/>',
+  money: '<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6.5 9.5v.01M17.5 14.5v.01"/>',
+  pin: '<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+  more: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
+  inbox: '<path d="M3 13l3-8h12l3 8v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M3 13h5l1 3h6l1-3h5"/>',
+  filter: '<path d="M4 5h16l-6 8v6l-4-2v-4z"/>',
+  swap: '<path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/>',
+  tel: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',
 };
 export const icon = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[n] || ''}</svg>`;
+
+// ── حالات الواجهة: تحميل، فارغ، خطأ ──
+export const skeleton = (rows = 5) => `<div class="skel-page" aria-busy="true" aria-label="جاري التحميل">
+  <div class="skel skel-title"></div><div class="skel-kpis">${'<div class="skel skel-card"></div>'.repeat(4)}</div>
+  ${'<div class="skel skel-row"></div>'.repeat(rows)}<span class="sr-only">جاري التحميل…</span></div>`;
+export const emptyState = (ic, title, desc = '', action = '') => `<div class="empty-state"><div class="es-ic">${icon(ic)}</div><h3>${esc(title)}</h3>${desc ? `<p>${desc}</p>` : ''}${action}</div>`;
+export const errorState = (msg) => `<div class="error-state" role="alert"><div class="es-ic">${icon('alert')}</div><h3>ما قدرناش نحمّلو هاذ الصفحة</h3><p>${esc(msg)}</p>
+  <button class="btn" type="button" data-retry>${icon('refresh')} عاود المحاولة</button></div>`;
+export const initials = (name) => { const w = String(name || '?').trim().split(/\s+/); return ((w[0]?.[0] || '') + (w[1]?.[0] || '')).toUpperCase() || '?'; };
+export const shopHue = (id) => [152, 330, 210, 32, 265, 190][Number(id) % 6];

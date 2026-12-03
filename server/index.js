@@ -99,7 +99,7 @@ export function start({ port = config.port, dbFile = config.dbPath, quiet = fals
     server.listen(port, () => {
     if (!quiet) {
       if (reviewMode) console.log('\n🔒 وضع المراجعة: بلا واتساب/مكالمات/SpyBox/Claude حقيقي، وكل حسابات المتاجر وشركات التوصيل بالمحاكاة');
-      console.log(`\n✅ Zinor يخدم على http://localhost:${port}`);
+      console.log(`\n✅ AB ZINOR يخدم على http://localhost:${port}`);
       console.log(`   قاعدة البيانات: ${dbFile}`);
       console.log(`   لوحة التحكّم: ${config.publicUrl}/admin`);
       console.log(`   واتساب: ${waLive() ? 'مربوط (Cloud API)' : 'محاكاة — جرّب من "محاكي واتساب" في اللوحة'}`);

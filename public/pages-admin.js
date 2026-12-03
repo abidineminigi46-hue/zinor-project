@@ -1,26 +1,55 @@
-import { state, esc, $, $$, api, act, toast, modal, dzd, fmtDate, connBadge, docsBadge, carrierName, wilayaName, wilayaOptions, options, isAdmin, icon } from './core.js';
+import { state, esc, $, $$, api, act, toast, modal, dzd, fmtDate, connBadge, docsBadge, carrierName, wilayaName, wilayaOptions, options, isAdmin, icon, emptyState } from './core.js';
 import { loadMeta } from './app.js';
 import { assignSelect } from './pages-shops.js';
 
 // ───────────── المنتجات ─────────────
+const stockCls = (n) => n <= 0 ? 'stock-out' : n <= 5 ? 'stock-low' : 'stock-ok';
+const stockTxt = (n) => n <= 0 ? 'نفد' : `${n} في المخزون`;
+const searchKey = (p) => esc((p.name + ' ' + (p.name_fr || '') + ' ' + p.sku + ' ' + (p.keywords || '')).toLowerCase());
+const activeBadge = (p) => p.active ? '<span class="badge b-green">مفعّل</span>' : '<span class="badge b-gray">موقّف</span>';
+function productForm(p = {}) {
+  return `<div class="grid g2">${p.id ? '' : '<label class="f">SKU<input name="sku" required class="mono" placeholder="ZN-OUD-01"></label>'}<label class="f">الاسم<input name="name" required value="${esc(p.name || '')}"></label>
+    <label class="f">بالفرنسية<input name="name_fr" value="${esc(p.name_fr || '')}"></label><label class="f">السعر (دج)<input name="price" type="number" inputmode="numeric" min="0" required value="${p.price ?? ''}"></label>
+    <label class="f">المخزون<input name="stock" type="number" inputmode="numeric" value="${p.stock ?? 0}"></label>
+    <label class="f">كلمات البحث (دارجة/فرنسية)<input name="keywords" value="${esc(p.keywords || '')}" placeholder="parfum,عطر,ريحة"></label></div>
+    ${p.id ? `<label class="switch"><input type="checkbox" name="active" ${p.active ? 'checked' : ''}> مفعّل (يبان للمساعد والطلبات)</label>` : '<label class="f">الوصف<textarea name="description"></textarea></label>'}
+    <div class="note small">المنتج يخص المتجر الحالي فقط. نفس الـSKU يقدر يكون في متجر آخر بسعر آخر.</div>`;
+}
 export async function productsPage(main) {
   const { products } = await api('GET', '/api/products');
-  main.innerHTML = `<div class="page-head"><div><h1>المنتجات</h1><div class="muted small">الأسعار والمخزون اللي يستعملهم المساعد والتحقق قبل الشحن</div></div>${isAdmin() ? `<button class="btn primary" id="add">${icon('plus')} منتج جديد</button>` : ''}</div>
-    <div class="table-wrap"><table><thead><tr><th>SKU</th><th>الاسم</th><th>بالفرنسية</th><th>كلمات البحث (دارجة/فرنسية)</th><th>السعر (دج)</th><th>المخزون</th><th>مفعّل</th><th></th></tr></thead><tbody>
-    ${products.map((p) => `<tr data-id="${p.id}"><td class="mono small">${esc(p.sku)}</td><td><input data-k="name" value="${esc(p.name)}"></td><td><input data-k="name_fr" value="${esc(p.name_fr || '')}"></td>
-      <td><input data-k="keywords" value="${esc(p.keywords)}" style="min-width:200px"></td><td><input data-k="price" type="number" value="${p.price}" style="width:100px"></td>
-      <td><input data-k="stock" type="number" value="${p.stock}" style="width:80px">${p.stock <= 0 ? ' <span class="badge b-red">نفد</span>' : ''}</td>
-      <td><label class="switch"><input type="checkbox" data-k="active" ${p.active ? 'checked' : ''}></label></td><td>${state.meta.currentShop == null && isAdmin() ? assignSelect('product', p.id) : isAdmin() ? '<button class="btn sm" data-save>حفظ</button>' : ''}</td></tr>`).join('')}</tbody></table></div>`;
-  if (!isAdmin()) $$('input', main).forEach((i) => i.disabled = true);
-  $$('[data-save]').forEach((b) => b.onclick = () => {
-    const tr = b.closest('tr'), body = {};
-    $$('[data-k]', tr).forEach((i) => body[i.dataset.k] = i.type === 'checkbox' ? (i.checked ? 1 : 0) : i.type === 'number' ? Number(i.value) : i.value);
-    act(() => api('PUT', `/api/products/${tr.dataset.id}`, body), 'تم الحفظ');
+  const shop = state.meta.shops.find((s) => String(s.id) === String(state.meta.currentShop));
+  const unassigned = state.meta.currentShop == null;
+  const canAdd = isAdmin() && !unassigned;
+  const out = products.filter((p) => p.stock <= 0).length;
+  const action = (p, block) => unassigned && isAdmin() ? assignSelect('product', p.id) : isAdmin() ? `<button class="btn ${block ? 'block' : 'sm'}" data-edit="${p.id}">${icon('edit')} تعديل</button>` : '';
+  main.innerHTML = `<div class="page-head"><div>${shop ? `<div class="eyebrow"><span class="dot"></span>${esc(shop.name)}</div>` : ''}<h1>المنتجات</h1><div class="sub">الأسعار والمخزون اللي يستعملهم المساعد والتحقق قبل الشحن</div></div>
+      ${canAdd ? `<button class="btn primary lg" id="add">${icon('plus')} منتج جديد</button>` : ''}</div>
+    ${products.length ? `<div class="toolbar" style="flex-direction:row"><div class="search-xl">${icon('search')}<input id="pq" type="search" placeholder="ابحث بالاسم ولا SKU" aria-label="ابحث في المنتجات"></div></div>
+    <div class="list-meta"><span><b style="color:var(--ink)" id="pcount">${products.length}</b> منتج</span>${out ? `<span class="badge b-red">${out} نفد من المخزون</span>` : ''}</div>
+    <div class="table-wrap ptable"><table><thead><tr><th>المنتج</th><th>SKU</th><th>السعر</th><th>المخزون</th><th>الحالة</th><th></th></tr></thead><tbody>
+    ${products.map((p) => `<tr data-s="${searchKey(p)}"><td class="cell-2"><b>${esc(p.name)}</b><small>${esc(p.name_fr || p.keywords || '')}</small></td><td class="mono small">${esc(p.sku)}</td>
+      <td class="amount">${dzd(p.price)}</td><td class="${stockCls(p.stock)}" style="font-weight:600">${stockTxt(p.stock)}</td><td>${activeBadge(p)}</td><td style="text-align:end">${action(p)}</td></tr>`).join('')}</tbody></table></div>
+    <div class="pgrid">${products.map((p) => `<div class="pcard" data-s="${searchKey(p)}"><div class="r1"><div class="cell-2"><b>${esc(p.name)}</b><small class="mono">${esc(p.sku)}</small></div>${activeBadge(p)}</div>
+      <div class="row between"><span class="price">${dzd(p.price)}</span><span class="${stockCls(p.stock)} small" style="font-weight:600">${stockTxt(p.stock)}</span></div>${action(p, true)}</div>`).join('')}</div>`
+    : emptyState('box', unassigned ? 'ما كانش منتجات غير منسوبة' : 'ما كانش منتجات في هاذ المتجر', 'زيد المنتجات باش المساعد يعرف الأسعار والمخزون، والطلبات تتحقق قبل الشحن.', canAdd ? '<button class="btn primary" type="button" data-add>زيد أول منتج</button>' : '')}
+    ${canAdd ? `<button class="btn primary fab" id="fab" aria-label="منتج جديد">${icon('plus')} منتج</button>` : ''}`;
+  const addModal = () => modal(`منتج جديد${shop ? ` — ${shop.name}` : ''}`, productForm(), { submitLabel: 'زيد المنتج',
+    onSubmit: async (fd) => { await api('POST', '/api/products', fd); toast(`تزاد «${fd.name}»`); productsPage(main); } });
+  ['#add', '#fab', '[data-add]'].forEach((sel) => { const b = $(sel, main); if (b) b.onclick = addModal; });
+  $$('[data-edit]', main).forEach((b) => b.onclick = () => {
+    const p = products.find((x) => String(x.id) === b.dataset.edit);
+    modal(`تعديل ${p.name}`, `<div class="small muted">SKU: <span class="mono">${esc(p.sku)}</span></div>${productForm(p)}`, { submitLabel: 'حفظ',
+      onSubmit: async (fd) => {
+        await api('PUT', `/api/products/${p.id}`, { name: fd.name, name_fr: fd.name_fr, keywords: fd.keywords, price: Number(fd.price), stock: Number(fd.stock), active: fd.active === 'on' ? 1 : 0 });
+        toast('تم الحفظ'); productsPage(main);
+      } });
   });
-  $('#add') && ($('#add').onclick = () => modal('منتج جديد', `<div class="grid g2"><label class="f">SKU<input name="sku" required></label><label class="f">الاسم<input name="name" required></label>
-    <label class="f">بالفرنسية<input name="name_fr"></label><label class="f">السعر (دج)<input name="price" type="number" required></label><label class="f">المخزون<input name="stock" type="number" value="0"></label>
-    <label class="f">كلمات البحث<input name="keywords" placeholder="parfum,عطر,ريحة"></label></div><label class="f">الوصف<textarea name="description"></textarea></label>`,
-  { onSubmit: async (fd) => { await api('POST', '/api/products', fd); toast('تزاد المنتج'); productsPage(main); } }));
+  const pq = $('#pq', main);
+  if (pq) pq.oninput = () => {
+    const v = pq.value.trim().toLowerCase();
+    $$('[data-s]', main).forEach((el) => { el.hidden = !!v && !el.dataset.s.includes(v); });
+    $('#pcount').textContent = $$('.ptable tr[data-s]', main).filter((el) => !el.hidden).length;
+  };
 }
 
 // ───────────── أسعار التوصيل ─────────────
