@@ -491,3 +491,4 @@ td .num{font-weight:700;color:var(--ink)}
   .m-shop svg{width:17px;height:17px;color:var(--brand);flex:none}
 }
 @media (max-width:900px){.top>.grow{display:none}.top-shop{justify-content:flex-start}}
+.kv.stacked{grid-template-columns:minmax(0,1fr);gap:2px 0}.kv.stacked dd{margin-bottom:8px}

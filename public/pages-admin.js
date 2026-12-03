@@ -55,7 +55,7 @@ export async function productsPage(main) {
 // ───────────── أسعار التوصيل ─────────────
 export async function ratesPage(main) {
   const d = await api('GET', '/api/rates');
-  main.innerHTML = `<div class="page-head"><div><h1>أسعار التوصيل</h1><div class="muted small">58 ولاية — للدار وللمكتب. المساعد يجاوب من هاذ الأسعار.</div></div><input id="rf" placeholder="🔎 ولاية"></div>
+  main.innerHTML = `<div class="page-head"><div><h1>أسعار التوصيل</h1><div class="muted small">58 ولاية — للدار وللمكتب. المساعد يجاوب من هاذ الأسعار.</div></div><input id="rf" type="search" placeholder="ابحث عن ولاية" aria-label="ابحث عن ولاية"></div>
     <div class="grid g3"><div class="table-wrap" style="grid-column:span 2"><table><thead><tr><th>الولاية</th><th>للدار (دج)</th><th>المدة (سا)</th><th>للمكتب (دج)</th><th>المدة (سا)</th><th>متوفر</th><th></th></tr></thead><tbody>
     ${d.rates.map((r) => `<tr data-code="${r.wilaya_code}" data-name="${esc(r.wilaya.ar + ' ' + r.wilaya.fr)}"><td><b>${r.wilaya_code}</b> ${esc(r.wilaya.ar)} <span class="muted small">${esc(r.wilaya.fr)}</span></td>
       <td><input data-k="home_price" type="number" value="${r.home_price ?? ''}" style="width:90px"></td><td><input data-k="home_days" value="${esc(r.home_days)}" style="width:80px"></td>

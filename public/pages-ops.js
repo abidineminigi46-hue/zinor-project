@@ -5,7 +5,7 @@ import { msgHtml, setCleanup, bindRows, shipmentBlock, bindShipmentActions } fro
 export async function inboxPage(main, id) {
   let filter = 'all', q = '', current = id ? Number(id) : null;
   main.innerHTML = `<div class="page-head"><div><h1>صندوق واتساب</h1><div class="muted small">ردود المساعد، تحويل المحادثة للموظف، والرد اليدوي</div></div></div>
-    <div class="inbox"><div class="list"><div class="filters"><input id="iq" placeholder="🔎 رقم أو اسم">
+    <div class="inbox"><div class="list"><div class="filters"><input id="iq" type="search" placeholder="ابحث برقم ولا اسم" aria-label="ابحث في المحادثات">
       <div class="chips">${[['all', 'الكل'], ['human', 'عند الموظف'], ['unread', 'غير مقروءة']].map(([k, l]) => `<button class="chip" data-f="${k}">${l}</button>`).join('')}</div></div><div id="convs"></div></div>
     <div class="thread" id="thread"><div class="empty">اختار محادثة</div></div><div class="side-info" id="sinfo"></div></div>`;
   const loadList = async () => {
